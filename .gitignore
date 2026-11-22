@@ -1,0 +1,18 @@
+# Never commit generated credentials or machine-local state.
+*.yaml
+*.yml
+*.pem
+*.key
+*.p12
+*.pfx
+*.env
+.env*
+config.json
+student-proxy*
+deployment-info.json
+*.log
+*.zip
+*.tar.gz
+__pycache__/
+.DS_Store
+Thumbs.db
