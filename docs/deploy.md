@@ -4,7 +4,7 @@
 
 ## 安装前
 
-选择全新 Ubuntu 24.04 LTS 或 26.04 LTS 的 x86_64 VPS，确认系统使用 systemd、有 root 权限和独立公网 IPv4。IPv6-only、ARM 和共享公网 IP 的机器不适用。无需购买域名。
+选择全新 Ubuntu 24.04 LTS 或 26.04 LTS 的 x86_64 VPS，确认有 root 权限、独立公网 IPv4，能访问 Ubuntu 软件源和 GitHub。IPv6-only、ARM 和共享公网 IP 的机器不适用。无需购买域名。
 
 如果已有旧版 Reality 节点，按[维护说明](maintenance.md#已有节点启用-xudp)更新客户端即可。
 
@@ -15,10 +15,12 @@ MobaXterm 登录后，终端中可运行 `whoami`，应显示 `root`。脚本有
 登录目标 VPS 的 root 终端，执行一行命令。入口文件保存为 `/root/ferrylite.sh`，如果此前有同名文件，请换一个文件名。
 
 ```bash
-curl -qfsSL https://raw.githubusercontent.com/ziwuxin1/ferrylite-vps-deploy/main/install.sh -o /root/ferrylite.sh && bash /root/ferrylite.sh
+(command -v curl >/dev/null && test -s /etc/ssl/certs/ca-certificates.crt || (apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-remove --no-install-recommends curl ca-certificates)) && curl -qfsSL --proto '=https' https://raw.githubusercontent.com/ziwuxin1/ferrylite-vps-deploy/main/install.sh -o /root/ferrylite.sh && bash /root/ferrylite.sh
 ```
 
-需要先查看代码时，可单独运行 `&&` 前的下载命令，检查[入口](../install.sh)和[安装器](../scripts/setup-vps-3in1.sh)。没有 curl 时，使用下方的手动上传方式，或先运行 `apt-get update && apt-get install -y ca-certificates curl`。
+命令先检查 curl 和 CA 证书，缺少时通过 APT 安装，再下载[入口](../install.sh)。要先检查代码，可在浏览器里查看入口和[安装器](../scripts/setup-vps-3in1.sh)，或去掉结尾的 `&& bash /root/ferrylite.sh` 只准备下载工具和入口文件。
+
+在线部署和手动上传都会自动补装缺少的 systemd。安装器会确认 systemd 已作为 PID 1 运行且能响应，再写入代理配置。如果提示需要重启，请确认 VPS 支持以 systemd 启动，手动重启后重跑原命令。脚本不会自动重启或替换其他启动程序。详见[常见问题](faq.md#为什么已安装-systemd-仍然不能部署)。
 
 入口从本机网卡挑选唯一可用的公网 IPv4，不发送查询到外部 IP 检测网站。未找到或有多个公网地址时，脚本会询问公网 IPv4。非交互环境遇到这种情况会退出。
 

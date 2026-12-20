@@ -2,11 +2,13 @@
 
 ## 一键部署
 
-用 root 登录全新 **Ubuntu 24.04 LTS 或 26.04 LTS** 的 x86_64 VPS，复制下面一行。需要独立公网 IPv4、systemd 和 curl。
+用 root 登录全新 **Ubuntu 24.04 LTS 或 26.04 LTS** 的 x86_64 VPS，确认有独立公网 IPv4，复制下面一行。缺少 curl、CA 证书或 systemd 时会自动安装。
 
 ```bash
-curl -qfsSL https://raw.githubusercontent.com/ziwuxin1/ferrylite-vps-deploy/main/install.sh -o /root/ferrylite.sh && bash /root/ferrylite.sh
+(command -v curl >/dev/null && test -s /etc/ssl/certs/ca-certificates.crt || (apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-remove --no-install-recommends curl ca-certificates)) && curl -qfsSL --proto '=https' https://raw.githubusercontent.com/ziwuxin1/ferrylite-vps-deploy/main/install.sh -o /root/ferrylite.sh && bash /root/ferrylite.sh
 ```
+
+若提示 systemd 尚未启动，请先确认 VPS 支持以 systemd 启动，再手动重启并重新执行同一行。脚本不会自动重启。普通容器请看[常见问题](docs/faq.md#为什么已安装-systemd-仍然不能部署)。
 
 [一键入口](install.sh)自动选择网卡上唯一的公网 IPv4。无法确定时，按提示填写商家提供的地址。脚本校验并运行固定版本的安装器，生成密钥和配置，启动服务并设置开机自启。已有安装会被保留。
 
@@ -14,7 +16,7 @@ curl -qfsSL https://raw.githubusercontent.com/ziwuxin1/ferrylite-vps-deploy/main
 2. 看到 `INSTALLATION COMPLETE` 后，通过 SFTP 下载 **`/root/student-proxy.yaml`**，妥善保管其中的凭据。
 3. 新配置默认选用 **VLESS Reality + Vision + XUDP**，也可切换到 HY2 或 SS2022。已有 Nikki 配置时按[合并说明](docs/deploy.md#保留原来的机场和其他-vps)添加节点，避免覆盖原来的分流。
 
-已有旧版 Reality 节点可[只更新客户端](docs/maintenance.md#已有节点启用-xudp)。没有 curl、需要指定 IP 或想先检查脚本时，见[通用安装说明](docs/deploy.md)。
+已有旧版 Reality 节点可[只更新客户端](docs/maintenance.md#已有节点启用-xudp)。需要指定 IP、手动上传或想先检查脚本时，见[通用安装说明](docs/deploy.md)。
 
 ## 按地区命名
 

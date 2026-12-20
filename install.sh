@@ -53,12 +53,16 @@ main() {
         -e /etc/systemd/system/student-proxy.service ]]; then
     fail '检测到已有安装，已停止。原配置和密钥保持不变。'
   fi
-  [[ -d /run/systemd/system ]] || fail '需要运行中的 systemd。'
-
+  # Only bootstrap IP detection and HTTPS here. The verified installer
+  # installs systemd when missing and checks the manager before deployment.
   local address=${1:-auto} prefix=${2:-VPS} candidates
-  if [[ ! -x /usr/bin/python3 ]] || ! command -v curl >/dev/null; then
+  local -a missing=()
+  [[ -x /usr/bin/python3 ]] || missing+=(python3)
+  command -v curl >/dev/null || missing+=(curl)
+  [[ -s /etc/ssl/certs/ca-certificates.crt ]] || missing+=(ca-certificates)
+  if (( ${#missing[@]} )); then
     apt-get update
-    DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends python3 curl ca-certificates
+    DEBIAN_FRONTEND=noninteractive apt-get install -y --no-remove --no-install-recommends "${missing[@]}"
   fi
   if [[ "$address" == auto ]]; then
     candidates=$(local_addresses 2>/dev/null) || candidates=''
@@ -75,8 +79,8 @@ main() {
   [[ -n "$address" && "$(public_ipv4 "$address")" == "$address" ]] || fail '请输入有效的公网 IPv4。'
 
   # Pin the audited installer independently of the branch used to get this launcher.
-  local revision=89858e031234c6b09c2bbe92df765f2932a73577
-  local checksum=4ba67a7a30b276b5aebfb94414fce34351ea484dbb9a17a297e0e32add775a7c
+  local revision=f68683f8ef0066b489a65a8a2254a039f7718633
+  local checksum=6d2db291f9b104ed71b66370b0fe71b21e4622338e4405e2670d8f4dfa73cc00
   local url="https://raw.githubusercontent.com/ziwuxin1/ferrylite-vps-deploy/$revision/scripts/setup-vps-3in1.sh"
   installer=$(mktemp /tmp/ferrylite.XXXXXXXXXX)
   trap 'rm -f -- "$installer"' EXIT

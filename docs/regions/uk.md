@@ -16,10 +16,10 @@
 在这台新 VPS 的 root 终端执行下面一行。脚本自动识别公网 IPv4，节点前缀为 `UK-VPS`。
 
 ```bash
-curl -qfsSL https://raw.githubusercontent.com/ziwuxin1/ferrylite-vps-deploy/main/install.sh -o /root/ferrylite.sh && bash /root/ferrylite.sh auto UK-VPS
+(command -v curl >/dev/null && test -s /etc/ssl/certs/ca-certificates.crt || (apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-remove --no-install-recommends curl ca-certificates)) && curl -qfsSL --proto '=https' https://raw.githubusercontent.com/ziwuxin1/ferrylite-vps-deploy/main/install.sh -o /root/ferrylite.sh && bash /root/ferrylite.sh auto UK-VPS
 ```
 
-如果出现地址提示，请填写商家提供的公网 IPv4。需要手动上传或指定 IP 时，参见[通用安装说明](../deploy.md)。
+命令会自动补装缺少的 curl 和 systemd。若提示需要重启，请确认 VPS 支持 systemd，手动重启后再执行同一行。若提示填写地址，请输入商家提供的公网 IPv4。需要手动上传或指定 IP 时，参见[通用安装说明](../deploy.md)。
 
 ## 3. 确认安装结果
 

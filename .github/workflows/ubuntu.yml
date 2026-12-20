@@ -4,6 +4,10 @@ on:
     paths:
       - install.sh
       - scripts/setup-vps-3in1.sh
+      - tests/bootstrap.sh
+      - README.md
+      - docs/deploy.md
+      - docs/regions/*.md
       - SHA256SUMS
       - .github/workflows/ubuntu.yml
 permissions:
@@ -27,6 +31,18 @@ jobs:
           bash -n scripts/setup-vps-3in1.sh
           sha256sum -c SHA256SUMS
           grep -Fq "local checksum=$(sha256sum scripts/setup-vps-3in1.sh | cut -d' ' -f1)" install.sh
+      - name: Test missing curl and systemd in a minimal Ubuntu container
+        run: bash tests/bootstrap.sh
+      - name: Stop before deployment if the system manager is unreachable
+        run: |
+          sudo bash -euo pipefail <<'TEST'
+          systemctl() { return 1; }
+          export -f systemctl
+          if bash scripts/setup-vps-3in1.sh 1.1.1.1 > check.txt 2>&1; then exit 1; fi
+          grep -Fq '无法连接 systemd 管理器' check.txt
+          test ! -e /etc/student-proxy/config.json
+          test ! -e /root/student-proxy.yaml
+          TEST
       - name: Exercise address selection and reject untrusted downloads
         run: |
           bash install.sh --help
