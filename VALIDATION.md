@@ -1,5 +1,13 @@
 # 验证记录
 
+## 2026-12-20 · 自动补装依赖
+
+[Ubuntu 24.04 和 26.04 双版本测试](https://github.com/ziwuxin1/ferrylite-vps-deploy/actions/runs/50658807771)均通过。
+
+- 在两个版本的 Ubuntu 基础容器中，确认最初没有 curl 和 systemctl。使用首页命令下载本次提交的入口，并指定测试 IP，验证 curl、CA 证书和 systemd 已就绪。容器未以 systemd 启动，安装器按预期停止，没有创建代理配置、客户端文件或服务。
+- 在以 systemd 启动的虚拟机中完成三协议安装，检查服务启动、XUDP 默认配置和重复安装保护。另行模拟 APT 失败、管理器无法连接，确认不会继续部署。
+- 核对首页、通用安装说明和十个地区的命令。测试未更改虚拟机的启动方式，也未执行重启。
+
 ## 2026-12-20 · 一键入口
 
 [Ubuntu 24.04 和 26.04 安装测试](https://github.com/ziwuxin1/ferrylite-vps-deploy/actions/runs/50657673151)均通过。测试在隔离服务网络的虚拟机中执行。
