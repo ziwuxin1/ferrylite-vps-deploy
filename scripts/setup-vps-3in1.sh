@@ -14,7 +14,45 @@ if [[ -e /etc/student-proxy/config.json || -e /root/student-proxy.yaml || -e /et
   echo 'Existing installation found; stopped to preserve its configuration.'
   exit 1
 fi
-[[ -d /run/systemd/system ]] || { echo 'A running systemd instance is required'; exit 1; }
+
+# Both the verified online installer and a standalone upload use this preflight.
+# Install missing packages without replacing another init system or rebooting.
+apt_updated=0
+prepare_system() {
+  local -a missing=()
+  command -v curl >/dev/null || missing+=(curl)
+  [[ -s /etc/ssl/certs/ca-certificates.crt ]] || missing+=(ca-certificates)
+  [[ -x /usr/bin/python3 ]] || missing+=(python3)
+  if [[ ! -x /usr/lib/systemd/systemd ]] || ! command -v systemctl >/dev/null; then
+    missing+=(systemd)
+  fi
+  if [[ ! -e /sbin/init && ! -L /sbin/init && ! -e /.dockerenv && ! -e /run/.containerenv ]]; then
+    missing+=(systemd-sysv)
+  fi
+  if (( ${#missing[@]} )); then
+    echo "正在安装缺少的依赖 ${missing[*]}"
+    apt-get update
+    apt_updated=1
+    DEBIAN_FRONTEND=noninteractive apt-get install -y --no-remove --no-install-recommends "${missing[@]}"
+  fi
+
+  if [[ ! -d /run/systemd/system || $(< /proc/1/comm) != systemd ]]; then
+    echo 'systemd 未作为 PID 1 运行，尚未创建代理配置。' >&2
+    if [[ -e /.dockerenv || -e /run/.containerenv ]] || systemd-detect-virt --container --quiet; then
+      echo '当前容器未启动 systemd。请使用以 systemd 启动的 Ubuntu VPS。' >&2
+    elif [[ /sbin/init -ef /usr/lib/systemd/systemd ]]; then
+      echo '请确认 VPS 能以 systemd 启动，手动重启后重新执行原命令。脚本不会自动重启。' >&2
+    else
+      echo '请先确认 VPS 的启动方式支持 systemd。脚本不会替换已有的 init。' >&2
+    fi
+    exit 1
+  fi
+  if ! systemctl show --property=Version --value >/dev/null; then
+    echo '无法连接 systemd 管理器，请检查 systemctl status 后重试。' >&2
+    exit 1
+  fi
+}
+prepare_system
 
 # Usage: bash setup-vps-3in1.sh PUBLIC_IPV4 [NODE_NAME_PREFIX]
 # New Ubuntu 24.04 or 26.04 LTS x86_64 VPS only; no credentials are embedded.
@@ -25,16 +63,6 @@ if [[ -z "$PROXY_SERVER_IP" ]]; then
 fi
 export PROXY_SERVER_IP PROXY_NODE_PREFIX
 # Use the distro interpreter for python3-yaml, including on minimal images.
-install_dependencies() {
-  apt-get update
-  DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-    ca-certificates curl openssl python3 python3-yaml tar gzip
-}
-dependencies_ready=0
-if [[ ! -x /usr/bin/python3 ]]; then
-  install_dependencies
-  dependencies_ready=1
-fi
 /usr/bin/python3 - <<'CHECK_INPUT'
 import ipaddress, os
 try:
@@ -62,9 +90,9 @@ finally:
     for s in sockets: s.close()
 CHECK_PORTS
 
-if (( ! dependencies_ready )); then
-  install_dependencies
-fi
+if (( ! apt_updated )); then apt-get update; fi
+DEBIAN_FRONTEND=noninteractive apt-get install -y --no-remove --no-install-recommends \
+  openssl python3-yaml tar gzip
 TASK_TMP=$(mktemp -d /tmp/student-proxy.XXXXXXXX)
 trap 'rm -rf -- "$TASK_TMP"' EXIT
 curl -fL --retry 3 --connect-timeout 20 --max-time 240 \
