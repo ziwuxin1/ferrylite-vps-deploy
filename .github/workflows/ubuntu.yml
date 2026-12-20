@@ -1,0 +1,57 @@
+name: Ubuntu installer
+on:
+  push:
+    paths:
+      - scripts/setup-vps-3in1.sh
+      - SHA256SUMS
+      - .github/workflows/ubuntu.yml
+permissions:
+  contents: read
+
+jobs:
+  install:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-26.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Check the installer and checksum
+        run: |
+          bash -n scripts/setup-vps-3in1.sh
+          sha256sum -c SHA256SUMS
+      - name: Install on a disposable VM with isolated service networking
+        run: |
+          sudo mkdir -p /run/systemd/system/student-proxy.service.d
+          printf '[Service]\nPrivateNetwork=yes\n' | sudo tee /run/systemd/system/student-proxy.service.d/test.conf
+          # The IP is only a fixture for the certificate and client configuration.
+          sudo bash scripts/setup-vps-3in1.sh 1.1.1.1 TEST
+          sudo systemctl is-active --quiet student-proxy
+          sudo systemctl stop student-proxy
+      - name: Verify generated client and server settings without printing secrets
+        run: |
+          sudo /usr/bin/python3 - <<'PY'
+          import json, pathlib, yaml
+          path = pathlib.Path('/root/student-proxy.yaml')
+          assert path.stat().st_mode & 0o777 == 0o600
+          client = yaml.safe_load(path.read_text())
+          server = json.loads(pathlib.Path('/etc/student-proxy/config.json').read_text())
+          selector = next(g for g in client['proxy-groups'] if g['name'] == 'VPS')
+          nodes = {n['name']: n for n in client['proxies']}
+          main, hy2, ss = [nodes[name] for name in selector['proxies']]
+          assert [main['type'], hy2['type'], ss['type']] == ['vless', 'hysteria2', 'ss']
+          assert all(n['udp'] is True for n in nodes.values())
+          assert main['network'] == 'tcp' and main['packet-encoding'] == 'xudp'
+          inbound = next(i for i in server['inbounds'] if i['type'] == 'vless')
+          assert main['port'] == inbound['listen_port'] == 34443
+          assert main['flow'] == inbound['users'][0]['flow'] == 'xtls-rprx-vision'
+          assert main['uuid'] == inbound['users'][0]['uuid']
+          PY
+      - name: Check repeat-install protection
+        run: |
+          if sudo bash scripts/setup-vps-3in1.sh 1.1.1.1 TEST > repeat.txt; then exit 1; fi
+          grep -q 'Existing installation found' repeat.txt

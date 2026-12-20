@@ -6,19 +6,36 @@ trap 'echo "Setup stopped at line $LINENO. Send only the error message, not conf
 
 [[ $EUID -eq 0 ]] || { echo 'Run as root'; exit 1; }
 source /etc/os-release
-[[ "$ID" == ubuntu && "$VERSION_ID" == 24.04 && "$(uname -m)" == x86_64 ]] || {
-  echo 'This script requires Ubuntu 24.04 x86_64'; exit 1;
-}
+case "${ID:-}:${VERSION_ID:-}:$(uname -m)" in
+  ubuntu:24.04:x86_64|ubuntu:26.04:x86_64) ;;
+  *) echo 'This script requires Ubuntu 24.04 or 26.04 LTS on x86_64' >&2; exit 1 ;;
+esac
+if [[ -e /etc/student-proxy/config.json || -e /root/student-proxy.yaml || -e /etc/systemd/system/student-proxy.service ]]; then
+  echo 'Existing installation found; stopped to preserve its configuration.'
+  exit 1
+fi
+[[ -d /run/systemd/system ]] || { echo 'A running systemd instance is required'; exit 1; }
 
 # Usage: bash setup-vps-3in1.sh PUBLIC_IPV4 [NODE_NAME_PREFIX]
-# New Ubuntu 24.04 x86_64 VPS only; no credentials are embedded.
+# New Ubuntu 24.04 or 26.04 LTS x86_64 VPS only; no credentials are embedded.
 PROXY_SERVER_IP="${1:-}"
 PROXY_NODE_PREFIX="${2:-VPS}"
 if [[ -z "$PROXY_SERVER_IP" ]]; then
   read -r -p 'VPS public IPv4: ' PROXY_SERVER_IP
 fi
 export PROXY_SERVER_IP PROXY_NODE_PREFIX
-python3 - <<'CHECK_INPUT'
+# Use the distro interpreter for python3-yaml, including on minimal images.
+install_dependencies() {
+  apt-get update
+  DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+    ca-certificates curl openssl python3 python3-yaml tar gzip
+}
+dependencies_ready=0
+if [[ ! -x /usr/bin/python3 ]]; then
+  install_dependencies
+  dependencies_ready=1
+fi
+/usr/bin/python3 - <<'CHECK_INPUT'
 import ipaddress, os
 try:
     ip = ipaddress.IPv4Address(os.environ['PROXY_SERVER_IP'])
@@ -31,11 +48,7 @@ if not name.strip() or len(name) > 48 or any(ord(c) < 32 or c == ',' for c in na
     raise SystemExit('Node name must be 1-48 characters with no commas or control characters.')
 CHECK_INPUT
 
-if [[ -e /etc/student-proxy/config.json || -e /root/student-proxy.yaml || -e /etc/systemd/system/student-proxy.service ]]; then
-  echo 'Existing installation found; stopped to preserve its configuration.'
-  exit 1
-fi
-python3 - <<'CHECK_PORTS'
+/usr/bin/python3 - <<'CHECK_PORTS'
 import socket
 sockets=[]
 try:
@@ -49,24 +62,25 @@ finally:
     for s in sockets: s.close()
 CHECK_PORTS
 
-apt-get update
-DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ca-certificates curl openssl python3 python3-yaml
+if (( ! dependencies_ready )); then
+  install_dependencies
+fi
 TASK_TMP=$(mktemp -d /tmp/student-proxy.XXXXXXXX)
 trap 'rm -rf -- "$TASK_TMP"' EXIT
 curl -fL --retry 3 --connect-timeout 20 --max-time 240 \
   https://github.com/SagerNet/sing-box/releases/download/v1.14.4/sing-box-1.14.4-linux-amd64.tar.gz \
   -o "$TASK_TMP/sing-box.tar.gz"
-printf '%s  %s\n' '699a1b510aa4396b2176d32d1181920399ebf1e267835da6f3b598d0f7c24968' "$TASK_TMP/sing-box.tar.gz" | sha256sum -c --status
+printf '%s  %s\n' '699a1b510aa4396b2176d32d1181920399ebf1e267835da6f3b598d0f7c24968' "$TASK_TMP/sing-box.tar.gz" | sha256sum -c -
 tar -xzf "$TASK_TMP/sing-box.tar.gz" -C "$TASK_TMP"
 install -d -m 755 /usr/local/lib/student-proxy
 install -m 755 "$TASK_TMP/sing-box-1.14.4-linux-amd64/sing-box" /usr/local/lib/student-proxy/sing-box
 install -d -m 700 /etc/student-proxy
-openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -sha256 -days 825 \
+openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -noenc -sha256 -days 825 \
   -subj '/CN=student-proxy.invalid' \
   -addext "subjectAltName=DNS:student-proxy.invalid,IP:${PROXY_SERVER_IP}" \
   -keyout /etc/student-proxy/hy2-key.pem -out /etc/student-proxy/hy2-cert.pem
 
-python3 - <<'PY_CONFIG'
+/usr/bin/python3 - <<'PY_CONFIG'
 import base64, hashlib, json, os, pathlib, secrets, ssl, subprocess, uuid
 import yaml
 
@@ -105,16 +119,17 @@ config = {
 }
 (root / 'config.json').write_text(json.dumps(config, indent=2) + '\n')
 
+# The first entry is the default for a fresh Mihomo selector.
 nodes = [
+    {'name': f'{node_prefix}-Reality-XUDP', 'type': 'vless', 'server': server_ip, 'port': 34443,
+     'uuid': user_uuid, 'network': 'tcp', 'tls': True, 'udp': True, 'packet-encoding': 'xudp',
+     'flow': 'xtls-rprx-vision', 'servername': 'www.microsoft.com', 'client-fingerprint': 'chrome',
+     'reality-opts': {'public-key': public, 'short-id': sid}},
     {'name': f'{node_prefix}-HY2-TCP+UDP', 'type': 'hysteria2', 'server': server_ip, 'port': 443,
      'password': hy_password, 'sni': 'student-proxy.invalid', 'skip-cert-verify': False,
      'fingerprint': fingerprint, 'alpn': ['h3'], 'udp': True},
     {'name': f'{node_prefix}-SS2022-TCP+UDP', 'type': 'ss', 'server': server_ip, 'port': 24443,
-     'cipher': '2022-blake3-aes-128-gcm', 'password': ss_password, 'udp': True},
-    {'name': f'{node_prefix}-Reality-TCP', 'type': 'vless', 'server': server_ip, 'port': 34443,
-     'uuid': user_uuid, 'network': 'tcp', 'tls': True, 'udp': False,
-     'flow': 'xtls-rprx-vision', 'servername': 'www.microsoft.com', 'client-fingerprint': 'chrome',
-     'reality-opts': {'public-key': public, 'short-id': sid}}
+     'cipher': '2022-blake3-aes-128-gcm', 'password': ss_password, 'udp': True}
 ]
 local_domains = ['localhost', '+.localhost', '+.lan', '+.local', '+.internal', '+.home.arpa']
 rules = ['DOMAIN,localhost,DIRECT']
@@ -216,5 +231,6 @@ sleep 2
 systemctl is-active --quiet student-proxy
 echo 'INSTALLATION COMPLETE. Download /root/student-proxy.yaml through MobaXterm SFTP.'
 echo 'Import this shared YAML in a Mihomo client; enable TUN and Rule mode.'
+echo 'New profiles default to VLESS Reality + XUDP. HY2 and SS2022 remain available.'
 echo 'Provider firewall, if present: allow UDP 443, TCP/UDP 24443, TCP 34443.'
 echo 'External connectivity still needs testing. HY2 certificate expires in 825 days.'
