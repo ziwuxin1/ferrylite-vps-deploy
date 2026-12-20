@@ -1,5 +1,13 @@
 # 验证记录
 
+## 2026-12-20 · 一键入口
+
+[Ubuntu 24.04 和 26.04 安装测试](https://github.com/ziwuxin1/ferrylite-vps-deploy/actions/runs/50657673151)均通过。测试在隔离服务网络的虚拟机中执行。
+
+- 模拟网卡同时拥有私网和公网地址，检查无参数入口自动选中唯一公网 IPv4。入口实际下载并校验固定版本的安装器，完成依赖安装、配置生成和 systemd 服务启动。
+- 验证三个节点的服务器地址和默认 VLESS Reality + XUDP 设置。重复安装时，入口与原安装器都会停止。
+- 在非交互环境下，多个公网地址、没有公网地址、手动传入私网地址和安装器校验失败均会停止安装。
+
 ## 2026-12-20 · Ubuntu 双版本与 VLESS XUDP
 
 - [GitHub Actions 安装测试](https://github.com/ziwuxin1/ferrylite-vps-deploy/actions/runs/50654907462)在 Ubuntu 24.04 和 26.04 的 x86_64 虚拟机上分别通过。两组均通过 Bash 语法检查、SHA-256 校验、安装、systemd 服务启动、配置检查和重复安装保护测试。测试服务运行在独立网络命名空间中。

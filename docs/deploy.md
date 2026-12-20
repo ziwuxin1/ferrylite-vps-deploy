@@ -10,7 +10,29 @@
 
 MobaXterm 登录后，终端中可运行 `whoami`，应显示 `root`。脚本有系统和旧安装检查：发现不兼容系统、端口占用或现有安装会停止，不会自动删除重装。
 
-## 下载与上传
+## 在线一键部署
+
+登录目标 VPS 的 root 终端，执行一行命令。入口文件保存为 `/root/ferrylite.sh`，如果此前有同名文件，请换一个文件名。
+
+```bash
+curl -qfsSL https://raw.githubusercontent.com/ziwuxin1/ferrylite-vps-deploy/main/install.sh -o /root/ferrylite.sh && bash /root/ferrylite.sh
+```
+
+需要先查看代码时，可单独运行 `&&` 前的下载命令，检查[入口](../install.sh)和[安装器](../scripts/setup-vps-3in1.sh)。没有 curl 时，使用下方的手动上传方式，或先运行 `apt-get update && apt-get install -y ca-certificates curl`。
+
+入口从本机网卡挑选唯一可用的公网 IPv4，不发送查询到外部 IP 检测网站。未找到或有多个公网地址时，脚本会询问公网 IPv4。非交互环境遇到这种情况会退出。
+
+下载入口后可按需选择下列一种运行方式。手动指定时将 `你的公网IPv4` 替换为 VPS 的实际地址。
+
+| 目的 | 命令 |
+| --- | --- |
+| 自动选择 IP，默认节点前缀为 `VPS` | `bash /root/ferrylite.sh` |
+| 自动选择 IP，自定义节点前缀 | `bash /root/ferrylite.sh auto HK-VPS` |
+| 指定 IP 和节点前缀 | `bash /root/ferrylite.sh '你的公网IPv4' 'HK-VPS'` |
+
+入口通过 HTTPS 下载指定提交的三协议安装器并比对内置 SHA-256。校验失败时安装器不会运行。安装器还会校验 sing-box 发行包。脚本完成后请直接按下方说明导入配置。
+
+## 手动上传方式
 
 从仓库下载 `scripts/setup-vps-3in1.sh`，或使用 **Code → Download ZIP** 后解压。
 
@@ -18,7 +40,7 @@ MobaXterm 登录后，终端中可运行 `whoami`，应显示 `root`。脚本有
 
 如需校验下载内容，在解压后的仓库根目录执行 `sha256sum -c SHA256SUMS`，确认脚本校验通过。
 
-## 一条部署命令
+### 运行上传的脚本
 
 把下面的 `你的公网IPv4` 换成这台 VPS 的公网 IPv4，第二个参数是节点名字前缀：
 
@@ -26,7 +48,7 @@ MobaXterm 登录后，终端中可运行 `whoami`，应显示 `root`。脚本有
 bash /root/setup-vps-3in1.sh '你的公网IPv4' 'HK-VPS'
 ```
 
-也可以不带参数运行 `bash /root/setup-vps-3in1.sh`，按提示填写 IP，此时节点名称前缀为 `VPS`。各地区文档提供了可复制的命令。
+也可以不带参数运行 `bash /root/setup-vps-3in1.sh`，按提示填写 IP，此时节点名称前缀为 `VPS`。
 
 脚本会安装依赖、下载并验证 sing-box、生成随机密码/UUID/Reality 密钥和 HY2 证书、检查配置并创建开机启动服务。HY2 使用自签证书及客户端指纹固定，不是关闭证书检查。
 

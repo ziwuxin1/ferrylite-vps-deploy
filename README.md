@@ -1,12 +1,24 @@
 # FerryLite · VPS 三协议部署手册
 
-买好 VPS 后，用同一份脚本安装 **Hysteria2 + Shadowsocks 2022 + VLESS Reality Vision**，自动生成一份共享的 Mihomo / Clash Meta 配置。按你购买的服务器所在地区，打开对应文档即可。
+## 一键部署
 
-支持全新 **Ubuntu 24.04 LTS 和 26.04 LTS** 的 x86_64 / AMD64 VPS。需要 systemd、独立公网 IPv4 和 root 权限。
+用 root 登录全新 **Ubuntu 24.04 LTS 或 26.04 LTS** 的 x86_64 VPS，复制下面一行。需要独立公网 IPv4、systemd 和 curl。
 
-首次导入时默认使用 **VLESS Reality + Vision + XUDP**。已安装旧版的用户可[只更新客户端](docs/maintenance.md#已有节点启用-xudp)，保留原来的密钥和服务器配置。
+```bash
+curl -qfsSL https://raw.githubusercontent.com/ziwuxin1/ferrylite-vps-deploy/main/install.sh -o /root/ferrylite.sh && bash /root/ferrylite.sh
+```
 
-## 先选地区
+[一键入口](install.sh)自动选择网卡上唯一的公网 IPv4。无法确定时，按提示填写商家提供的地址。脚本校验并运行固定版本的安装器，生成密钥和配置，启动服务并设置开机自启。已有安装会被保留。
+
+1. 确认商家安全组放行 **TCP 34443、UDP 443、TCP 和 UDP 24443**，保留 SSH 端口。
+2. 看到 `INSTALLATION COMPLETE` 后，通过 SFTP 下载 **`/root/student-proxy.yaml`**，妥善保管其中的凭据。
+3. 新配置默认选用 **VLESS Reality + Vision + XUDP**，也可切换到 HY2 或 SS2022。已有 Nikki 配置时按[合并说明](docs/deploy.md#保留原来的机场和其他-vps)添加节点，避免覆盖原来的分流。
+
+已有旧版 Reality 节点可[只更新客户端](docs/maintenance.md#已有节点启用-xudp)。没有 curl、需要指定 IP 或想先检查脚本时，见[通用安装说明](docs/deploy.md)。
+
+## 按地区命名
+
+通用命令默认使用 `VPS` 前缀。下面各地区的命令会给节点加上不同的名称前缀，便于同时管理多台服务器。
 
 | 国家 / 地区 | 节点名称前缀 |
 | --- | --- |
@@ -21,15 +33,7 @@
 | 🇨🇦 [加拿大](docs/regions/ca.md) | `CA-VPS` |
 | 🇦🇺 [澳大利亚](docs/regions/au.md) | `AU-VPS` |
 
-## 第一次用，从这里开始
-
-1. 商家系统选择 **Ubuntu 24.04 LTS 或 26.04 LTS（x86_64 / AMD64）**。
-2. 打开[部署脚本](scripts/setup-vps-3in1.sh)下载原始文件，也可用 **Code → Download ZIP** 下载并解压。
-3. 用 MobaXterm 登录 VPS，以 root 用户把脚本上传到 `/root/`。
-4. 打开上方地区文档，复制部署命令，填写这台 VPS 的公网 IPv4。
-5. 安装完成后，下载 VPS 上的 `/root/student-proxy.yaml`，导入 Mihomo 客户端并开启 **TUN + 规则模式**。
-
-完整图文操作顺序见 [通用安装说明](docs/deploy.md)，遇到错误见 [常见问题](docs/faq.md)，日后管理见 [维护说明](docs/maintenance.md)。
+遇到错误见[常见问题](docs/faq.md)，日后管理见[维护说明](docs/maintenance.md)。
 
 ## 三个协议和端口
 

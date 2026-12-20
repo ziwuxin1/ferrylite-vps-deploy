@@ -26,7 +26,11 @@
 
 确认客户端 IP 是这台 VPS 的公网 IP，商家安全组和本机防火墙端口匹配；检查 `journalctl` 日志。进程 active 只说明本机服务在运行，不代表跨境网络或客户端已经连通。Reality 还需要 VPS 能访问配置中的 TLS 握手目标 `www.microsoft.com:443`。
 
-## Existing installation found
+## 没有识别到唯一公网 IPv4
+
+核对商家控制台分配的公网 IPv4，在提示中输入，或运行 `bash /root/ferrylite.sh '你的公网IPv4' 'HK-VPS'`。如果 VPS 只有内网地址，请先确认是否拥有可独立使用的公网 IPv4 及所需端口。
+
+## 检测到已有安装 / Existing installation found
 
 已经找到旧服务、配置或生成文件，脚本按设计停止，防止覆盖正在使用的凭据。用维护文档中的状态/日志命令检查，不要把新机安装器当升级命令。
 

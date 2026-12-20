@@ -2,6 +2,7 @@
 
 ## 2026-12-20
 
+- 新增 `install.sh` 一键入口。自动识别唯一公网 IPv4，支持手动指定地址和节点前缀，校验固定版本的安装器后执行。保留原有手动上传方式。
 - 支持 Ubuntu 24.04 LTS 和 26.04 LTS（x86_64），精简镜像缺少系统 Python 时先安装依赖。
 - 新配置的 `VPS` 组默认使用 VLESS Reality Vision，开启 UDP 并指定 XUDP 编码。保留 HY2 和 SS2022。
 - [旧版客户端升级](docs/maintenance.md#已有节点启用-xudp)可以保留节点名和凭据。服务端仍监听 TCP 34443。

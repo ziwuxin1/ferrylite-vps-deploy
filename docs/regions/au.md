@@ -11,18 +11,17 @@
 - 有独立公网 IPv4、root SSH 权限；使用全新服务器。
 - 商家安全组放行：**UDP 443、TCP/UDP 24443、TCP 34443**。保留原来的 SSH 端口。
 
-## 2. 上传脚本
+## 2. 一键部署
 
-从仓库下载 [setup-vps-3in1.sh](../../scripts/setup-vps-3in1.sh)，在 MobaXterm 左侧文件栏上传到 VPS 的 `/root/`。
-
-## 3. 复制执行
-
-在 **VPS 的 root 终端**运行下面两行。提示后填写这台澳大利亚 VPS 的公网 IPv4：
+在这台新 VPS 的 root 终端执行下面一行。脚本自动识别公网 IPv4，节点前缀为 `AU-VPS`。
 
 ```bash
-read -r -p 'VPS public IPv4: ' VPS_IP
-bash /root/setup-vps-3in1.sh "$VPS_IP" 'AU-VPS'
+curl -qfsSL https://raw.githubusercontent.com/ziwuxin1/ferrylite-vps-deploy/main/install.sh -o /root/ferrylite.sh && bash /root/ferrylite.sh auto AU-VPS
 ```
+
+如果出现地址提示，请填写商家提供的公网 IPv4。需要手动上传或指定 IP 时，参见[通用安装说明](../deploy.md)。
+
+## 3. 确认安装结果
 
 等出现 `INSTALLATION COMPLETE` 后，安装才完成。安装会下载依赖及 sing-box，需要 VPS 能访问 Ubuntu 软件源和 GitHub。
 
