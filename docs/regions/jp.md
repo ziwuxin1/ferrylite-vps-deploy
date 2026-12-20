@@ -6,14 +6,14 @@
 
 ## 1. 买好服务器
 
-- 系统：**Ubuntu 24.04 LTS**。
+- 系统：**Ubuntu 24.04 LTS 或 26.04 LTS**。
 - 架构：**x86_64 / AMD64**；这份脚本不支持 ARM。
 - 有独立公网 IPv4、root SSH 权限；使用全新服务器。
 - 商家安全组放行：**UDP 443、TCP/UDP 24443、TCP 34443**。保留原来的 SSH 端口。
 
 ## 2. 上传脚本
 
-从私有仓库下载 [setup-vps-3in1.sh](../../scripts/setup-vps-3in1.sh)，在 MobaXterm 左侧文件栏上传到 VPS 的 `/root/`。
+从仓库下载 [setup-vps-3in1.sh](../../scripts/setup-vps-3in1.sh)，在 MobaXterm 左侧文件栏上传到 VPS 的 `/root/`。
 
 ## 3. 复制执行
 
@@ -32,11 +32,11 @@ bash /root/setup-vps-3in1.sh "$VPS_IP" 'JP-VPS'
 
 生成的三个节点：
 
+- `JP-VPS-Reality-XUDP`
 - `JP-VPS-HY2-TCP+UDP`
 - `JP-VPS-SS2022-TCP+UDP`
-- `JP-VPS-Reality-TCP`
 
-默认选择 HY2；若不通，在 `VPS` 策略组中手动选择其他协议。三个节点出口都是这台日本 VPS，切协议不会改变出口地区。
+首次导入默认选择 VLESS Reality + XUDP，可在 `VPS` 组手动切换到 HY2 或 SS2022。三个节点出口都是这台日本 VPS，切协议不会改变出口地区。
 
 如需和原来的机场、美国 VPS 同时使用，请按 [合并节点说明](../deploy.md#保留原来的机场和其他-vps) 把这三个节点加入现有配置。
 

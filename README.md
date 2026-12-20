@@ -2,7 +2,9 @@
 
 买好 VPS 后，用同一份脚本安装 **Hysteria2 + Shadowsocks 2022 + VLESS Reality Vision**，自动生成一份共享的 Mihomo / Clash Meta 配置。按你购买的服务器所在地区，打开对应文档即可。
 
-**当前支持范围：全新 Ubuntu 24.04 LTS、x86_64 / AMD64、独立公网 IPv4、root 权限。** 地区不限制脚本，但不是所有系统、ARM、IPv6-only、NAT 小鸡都适用。
+支持全新 **Ubuntu 24.04 LTS 和 26.04 LTS** 的 x86_64 / AMD64 VPS。需要 systemd、独立公网 IPv4 和 root 权限。
+
+首次导入时默认使用 **VLESS Reality + Vision + XUDP**。已安装旧版的用户可[只更新客户端](docs/maintenance.md#已有节点启用-xudp)，保留原来的密钥和服务器配置。
 
 ## 先选地区
 
@@ -21,8 +23,8 @@
 
 ## 第一次用，从这里开始
 
-1. 商家系统选择 **Ubuntu 24.04 LTS（x86_64 / AMD64）**。
-2. 在本私有仓库打开 [部署脚本](scripts/setup-vps-3in1.sh)，下载原始文件；也可用 **Code → Download ZIP** 下载并解压。
+1. 商家系统选择 **Ubuntu 24.04 LTS 或 26.04 LTS（x86_64 / AMD64）**。
+2. 打开[部署脚本](scripts/setup-vps-3in1.sh)下载原始文件，也可用 **Code → Download ZIP** 下载并解压。
 3. 用 MobaXterm 登录 VPS，以 root 用户把脚本上传到 `/root/`。
 4. 打开上方地区文档，复制部署命令，填写这台 VPS 的公网 IPv4。
 5. 安装完成后，下载 VPS 上的 `/root/student-proxy.yaml`，导入 Mihomo 客户端并开启 **TUN + 规则模式**。
@@ -33,11 +35,11 @@
 
 | 协议 | 商家防火墙应放行 | 生成客户端的用途 |
 | --- | --- | --- |
+| VLESS + Reality + Vision | TCP 34443 | 默认，支持 TCP 和 UDP（XUDP） |
 | Hysteria2 | UDP 443 | TCP + UDP |
 | Shadowsocks 2022 | TCP 24443、UDP 24443 | TCP + UDP |
-| VLESS + Reality + Vision | TCP 34443 | 本配置关闭 UDP，作为 TCP 备选 |
 
-三个协议会同时运行；客户端是**手动选择，默认 HY2**，不是自动切换。端口表中的 UDP/TCP 指连接 VPS 的传输；HY2 使用 UDP 承载 TCP 和 UDP 流量。
+三个服务同时运行。客户端在 `VPS` 组内手动切换，已使用的配置可能会保留上次选择。VLESS 通过 TCP 连接传送 XUDP，无需开放入站 UDP 34443。
 
 ## 这个仓库存什么
 
@@ -47,4 +49,4 @@
 
 **地区和 IP 属性由购买的 VPS 决定。** 脚本不会把机房 IP 变成住宅 IP，不会改变国家，也不包含中转线路。配置是独立使用的基础分流配置，并非 FerryLite 网页全部应用规则的副本。
 
-本仓库是私有仓库；未登录 GitHub 的 VPS 无法直接使用私有 Raw 链接下载。推荐下载后用 MobaXterm 上传，无需把 GitHub token 填进安装命令。
+生成的 `student-proxy.yaml` 包含可直接连接 VPS 的凭据，请勿将它或服务端配置上传到 GitHub。

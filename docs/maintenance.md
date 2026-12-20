@@ -2,9 +2,27 @@
 
 [返回首页](../README.md)
 
-这些命令在 VPS 的 root SSH 终端执行。
+## 已有节点启用 XUDP
+
+如果之前已用本仓库的 sing-box 1.14.4 脚本部署，且 Reality 的 TCP 连接正常，只需更新客户端，保留服务端和防火墙设置。
+
+1. 备份正在使用的客户端配置。在 Nikki 中进入「编辑器」，选择实际使用的源文件。若由订阅生成，修改订阅来源以免下次更新时丢失。
+2. 在目标 `type: vless` 节点内把原有 `udp: false` 改为 `udp: true`，再加入 `packet-encoding: xudp`。如已有同名字段，直接修改，避免重复。下列片段与 `type` 同级。
+
+   ```yaml
+   network: tcp
+   udp: true
+   packet-encoding: xudp
+   flow: xtls-rprx-vision
+   ```
+
+3. 保留原节点名、端口、UUID 和 Reality 参数，检查配置后保存并应用。选择该节点，确认面板显示的 UDP 能力，再用需要 UDP 的应用验证收发。
+
+已有客户端和 VPS 上的 YAML 副本不会自动同步。如果仍要分发旧文件，记得同步修改。需要回退时恢复备份即可。
 
 ## 状态和日志
+
+以下命令在 VPS 的 root SSH 终端执行。
 
 ```bash
 systemctl status student-proxy --no-pager

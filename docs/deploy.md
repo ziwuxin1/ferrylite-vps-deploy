@@ -4,17 +4,19 @@
 
 ## 安装前
 
-本脚本只支持全新 Ubuntu 24.04 x86_64 VPS，有 root 权限和独立公网 IPv4。IPv6-only、ARM、没有这些端口映射的 NAT 机器不适用。它不需要你购买域名。
+选择全新 Ubuntu 24.04 LTS 或 26.04 LTS 的 x86_64 VPS，确认系统使用 systemd、有 root 权限和独立公网 IPv4。IPv6-only、ARM 和共享公网 IP 的机器不适用。无需购买域名。
+
+如果已有旧版 Reality 节点，按[维护说明](maintenance.md#已有节点启用-xudp)更新客户端即可。
 
 MobaXterm 登录后，终端中可运行 `whoami`，应显示 `root`。脚本有系统和旧安装检查：发现不兼容系统、端口占用或现有安装会停止，不会自动删除重装。
 
 ## 下载与上传
 
-在已登录 GitHub 的浏览器里打开本私有仓库，下载 `scripts/setup-vps-3in1.sh`，或使用 **Code → Download ZIP** 后解压。
+从仓库下载 `scripts/setup-vps-3in1.sh`，或使用 **Code → Download ZIP** 后解压。
 
 连接 VPS，在 MobaXterm 左侧 SFTP 文件栏进入 `/root/`，把 `setup-vps-3in1.sh` 拖进去。
 
-私有仓库不能使用未登录的 `curl https://raw.githubusercontent.com/...` 下载。不要把个人 GitHub token 贴进聊天或命令分享给其他人。
+如需校验下载内容，在解压后的仓库根目录执行 `sha256sum -c SHA256SUMS`，确认脚本校验通过。
 
 ## 一条部署命令
 
@@ -34,7 +36,9 @@ bash /root/setup-vps-3in1.sh '你的公网IPv4' 'HK-VPS'
 | --- | --- | --- |
 | HY2 | 443 | UDP |
 | SS2022 | 24443 | TCP + UDP |
-| Reality | 34443 | TCP |
+| VLESS Reality + XUDP | 34443 | TCP |
+
+XUDP 把应用的 UDP 数据报封装在 VLESS 连接中。入站只需 TCP 34443，VPS 的出站策略需允许对应的 UDP 目标。
 
 若 Ubuntu UFW 已启用，脚本会增加上述放行规则；不会自动启用 UFW，不会修改商家控制台安全组或其他防火墙。SSH 端口保持原设置。
 
@@ -45,7 +49,7 @@ bash /root/setup-vps-3in1.sh '你的公网IPv4' 'HK-VPS'
 - 一份共享配置可给获授权的使用者导入，无需每人单独部署。
 - 客户端使用支持这三个协议和证书指纹的 Mihomo / Clash Meta 内核。
 - 以管理员权限启动客户端并开启 **TUN + 规则模式**。
-- `VPS` 组手动选协议，默认 HY2；`P4` 组可在 VPS 和直连之间选择。
+- `VPS` 组默认选择 `Reality-XUDP`，可切换到 HY2 或 SS2022。`P4` 组可在 VPS 和直连之间选择。
 - 生成的基础规则让局域网直连、中国域名/IP直连，其余默认走 VPS；P4/AI 有基础规则，不是网页完整版规则。
 
 ## 保留原来的机场和其他 VPS
