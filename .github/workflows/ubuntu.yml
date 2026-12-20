@@ -2,6 +2,7 @@ name: Ubuntu installer
 on:
   push:
     paths:
+      - install.sh
       - scripts/setup-vps-3in1.sh
       - SHA256SUMS
       - .github/workflows/ubuntu.yml
@@ -22,14 +23,44 @@ jobs:
           persist-credentials: false
       - name: Check the installer and checksum
         run: |
+          bash -n install.sh
           bash -n scripts/setup-vps-3in1.sh
           sha256sum -c SHA256SUMS
+          grep -Fq "local checksum=$(sha256sum scripts/setup-vps-3in1.sh | cut -d' ' -f1)" install.sh
+      - name: Exercise address selection and reject untrusted downloads
+        run: |
+          bash install.sh --help
+          # Use the real launcher with network and download fixtures, without a TTY.
+          sudo bash -euo pipefail <<'TEST'
+          ip() { printf '1: eth0 inet %s/24 scope global eth0\n' $ADDRESSES; }
+          curl() { echo 'Unexpected download' >&2; exit 90; }
+          export -f ip curl
+          for ADDRESSES in "10.0.0.1 100.64.0.3 224.0.0.1" "1.1.1.1 8.8.8.8"; do
+            export ADDRESSES
+            if bash install.sh > check.txt 2>&1; then exit 1; fi
+            grep -q '无法交互输入' check.txt
+          done
+          if bash install.sh 192.168.0.1 > check.txt 2>&1; then exit 1; fi
+          grep -q '有效的公网' check.txt
+          curl() {
+            while [[ $1 != -o ]]; do shift; done
+            echo 'echo UNVERIFIED' > "$2"
+          }
+          export -f curl
+          if bash install.sh 1.1.1.1 > check.txt 2>&1; then exit 1; fi
+          grep -q 'SHA-256 校验失败' check.txt
+          if grep -q UNVERIFIED check.txt; then exit 1; fi
+          TEST
       - name: Install on a disposable VM with isolated service networking
         run: |
           sudo mkdir -p /run/systemd/system/student-proxy.service.d
           printf '[Service]\nPrivateNetwork=yes\n' | sudo tee /run/systemd/system/student-proxy.service.d/test.conf
-          # The IP is only a fixture for the certificate and client configuration.
-          sudo bash scripts/setup-vps-3in1.sh 1.1.1.1 TEST
+          # Only address discovery is simulated. Use the actual HTTPS downloads.
+          sudo bash -eu <<'TEST'
+          ip() { printf '1: eth0 inet %s/24 scope global eth0\n' 10.0.0.2 1.1.1.1; }
+          export -f ip
+          bash install.sh
+          TEST
           sudo systemctl is-active --quiet student-proxy
           sudo systemctl stop student-proxy
       - name: Verify generated client and server settings without printing secrets
@@ -44,6 +75,8 @@ jobs:
           nodes = {n['name']: n for n in client['proxies']}
           main, hy2, ss = [nodes[name] for name in selector['proxies']]
           assert [main['type'], hy2['type'], ss['type']] == ['vless', 'hysteria2', 'ss']
+          assert main['name'] == 'VPS-Reality-XUDP'
+          assert all(n['server'] == '1.1.1.1' for n in nodes.values())
           assert all(n['udp'] is True for n in nodes.values())
           assert main['network'] == 'tcp' and main['packet-encoding'] == 'xudp'
           inbound = next(i for i in server['inbounds'] if i['type'] == 'vless')
@@ -53,5 +86,7 @@ jobs:
           PY
       - name: Check repeat-install protection
         run: |
+          if sudo bash install.sh > repeat.txt 2>&1; then exit 1; fi
+          grep -q '已有安装' repeat.txt
           if sudo bash scripts/setup-vps-3in1.sh 1.1.1.1 TEST > repeat.txt; then exit 1; fi
           grep -q 'Existing installation found' repeat.txt
