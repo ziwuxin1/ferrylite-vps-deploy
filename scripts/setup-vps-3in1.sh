@@ -132,7 +132,7 @@ trap 'rm -rf -- "$TASK_TMP"' EXIT
 if [[ $limit != 0 ]]; then
   quota_revision=37d5d348b69664225e4a5d83b824833ef5e3c610
   quota_sha=245bf946cb7a0b837e99d90ad3fa063afdba4228e38b2e4c965f30a162b03834
-  curl -qfsSL --proto '=https' --retry 3 --connect-timeout 15 --max-time 90 \
+  curl -qfsSL --proto '=https' --retry 3 --retry-connrefused --connect-timeout 15 --max-time 90 \
     -o "$TASK_TMP/quota.py" "https://raw.githubusercontent.com/ziwuxin1/ferrylite-vps-deploy/$quota_revision/scripts/quota.py"
   printf '%s  %s\n' "$quota_sha" "$TASK_TMP/quota.py" | sha256sum -c -
   /usr/bin/python3 "$TASK_TMP/quota.py" validate "$limit" "$day" "$mode"
@@ -140,7 +140,7 @@ fi
 
 # Resolve once so a new release during download cannot change the URL or checksum.
 echo '正在查询 sing-box 官方最新稳定版…'
-curl -qfsSL --proto '=https' --retry 3 --connect-timeout 15 --max-time 60 \
+curl -qfsSL --proto '=https' --retry 3 --retry-connrefused --connect-timeout 15 --max-time 60 \
   -H 'Accept: application/vnd.github+json' -H 'Cache-Control: no-cache' \
   -o "$TASK_TMP/release.json" https://api.github.com/repos/SagerNet/sing-box/releases/latest || {
   echo '无法查询 sing-box 最新稳定版，请检查 GitHub API 连接及请求限额。' >&2
@@ -177,7 +177,7 @@ PY_RELEASE
 read -r version checksum <<< "$release"
 package="sing-box-$version-linux-amd64"
 echo "正在下载 sing-box v$version (Linux amd64)…"
-curl -qfsSL --proto '=https' --retry 3 --connect-timeout 20 --max-time 240 \
+curl -qfsSL --proto '=https' --retry 3 --retry-connrefused --connect-timeout 20 --max-time 240 \
   -o "$TASK_TMP/sing-box.tar.gz" \
   "https://github.com/SagerNet/sing-box/releases/download/v$version/$package.tar.gz"
 printf '%s  %s\n' "$checksum" "$TASK_TMP/sing-box.tar.gz" | sha256sum -c - || {
