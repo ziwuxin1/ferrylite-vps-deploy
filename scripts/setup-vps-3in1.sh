@@ -95,13 +95,56 @@ DEBIAN_FRONTEND=noninteractive apt-get install -y --no-remove --no-install-recom
   openssl python3-yaml tar gzip
 TASK_TMP=$(mktemp -d /tmp/student-proxy.XXXXXXXX)
 trap 'rm -rf -- "$TASK_TMP"' EXIT
-curl -fL --retry 3 --connect-timeout 20 --max-time 240 \
-  https://github.com/SagerNet/sing-box/releases/download/v1.14.4/sing-box-1.14.4-linux-amd64.tar.gz \
-  -o "$TASK_TMP/sing-box.tar.gz"
-printf '%s  %s\n' '699a1b510aa4396b2176d32d1181920399ebf1e267835da6f3b598d0f7c24968' "$TASK_TMP/sing-box.tar.gz" | sha256sum -c -
-tar -xzf "$TASK_TMP/sing-box.tar.gz" -C "$TASK_TMP"
+
+# Resolve once so a new release during download cannot change the URL or checksum.
+echo '正在查询 sing-box 官方最新稳定版…'
+curl -qfsSL --proto '=https' --retry 3 --connect-timeout 15 --max-time 60 \
+  -H 'Accept: application/vnd.github+json' -H 'Cache-Control: no-cache' \
+  -o "$TASK_TMP/release.json" https://api.github.com/repos/SagerNet/sing-box/releases/latest || {
+  echo '无法查询 sing-box 最新稳定版，请检查 GitHub API 连接及请求限额。' >&2
+  exit 1
+}
+release=$(/usr/bin/python3 - "$TASK_TMP/release.json" <<'PY_RELEASE'
+import json, re, sys
+
+try:
+    with open(sys.argv[1], encoding='utf-8') as src:
+        release = json.load(src)
+except (OSError, ValueError):
+    raise SystemExit('Invalid GitHub release response.')
+
+if not isinstance(release, dict) or release.get('draft') is not False or release.get('prerelease') is not False:
+    raise SystemExit('Expected a published stable sing-box release.')
+tag = release.get('tag_name')
+if not isinstance(tag, str) or not re.fullmatch(r'v[0-9]+\.[0-9]+\.[0-9]+', tag):
+    raise SystemExit('Invalid stable sing-box version.')
+name = f'sing-box-{tag[1:]}-linux-amd64.tar.gz'
+url = f'https://github.com/SagerNet/sing-box/releases/download/{tag}/{name}'
+assets = release.get('assets')
+if not isinstance(assets, list):
+    raise SystemExit('Missing sing-box release assets.')
+matches = [a for a in assets if isinstance(a, dict) and a.get('name') == name]
+if len(matches) != 1 or matches[0].get('state') != 'uploaded' or matches[0].get('browser_download_url') != url:
+    raise SystemExit(f'Expected one official {name} download.')
+digest = matches[0].get('digest')
+if not isinstance(digest, str) or not re.fullmatch(r'sha256:[0-9a-f]{64}', digest):
+    raise SystemExit(f'Missing or invalid SHA-256 for {name}.')
+print(tag[1:], digest[7:])
+PY_RELEASE
+)
+read -r version checksum <<< "$release"
+package="sing-box-$version-linux-amd64"
+echo "正在下载 sing-box v$version (Linux amd64)…"
+curl -qfsSL --proto '=https' --retry 3 --connect-timeout 20 --max-time 240 \
+  -o "$TASK_TMP/sing-box.tar.gz" \
+  "https://github.com/SagerNet/sing-box/releases/download/v$version/$package.tar.gz"
+printf '%s  %s\n' "$checksum" "$TASK_TMP/sing-box.tar.gz" | sha256sum -c - || {
+  echo 'sing-box 发行包 SHA-256 校验失败，已停止安装。' >&2
+  exit 1
+}
+tar -xzf "$TASK_TMP/sing-box.tar.gz" -C "$TASK_TMP" "$package/sing-box"
 install -d -m 755 /usr/local/lib/student-proxy
-install -m 755 "$TASK_TMP/sing-box-1.14.4-linux-amd64/sing-box" /usr/local/lib/student-proxy/sing-box
+install -m 755 "$TASK_TMP/$package/sing-box" /usr/local/lib/student-proxy/sing-box
 install -d -m 700 /etc/student-proxy
 openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -noenc -sha256 -days 825 \
   -subj '/CN=student-proxy.invalid' \
