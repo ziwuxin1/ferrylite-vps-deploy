@@ -8,7 +8,13 @@
 
 如果已有旧版 Reality 节点，按[维护说明](maintenance.md#已有节点启用-xudp)更新客户端即可。
 
-MobaXterm 登录后，终端中可运行 `whoami`，应显示 `root`。脚本有系统和旧安装检查：发现不兼容系统、端口占用或现有安装会停止，不会自动删除重装。
+安装器遇到不兼容系统、端口占用或现有安装会停止，保留已有配置。下面两种入口任选一种。
+
+## 在 Windows 上双击部署
+
+在 GitHub 选择 **Code → Download ZIP** 并完整解压。电脑上需要 Python 3.11 或更新版本和 Windows OpenSSH 客户端。双击仓库根目录的 [`FerryLite-Komari.cmd`](../FerryLite-Komari.cmd)，或在该目录的 PowerShell 中运行 `python scripts/windows_deploy.py --deploy`。
+
+首次使用时输入自己的 Komari 域名和管理员 API 密钥。以后只需填写 VPS 连接信息、节点前缀、非零月额度和重置日，再通过 SSH 登录。安装成功后自动注册探针、同步并回读额度。详见[监控设置](monitor.md)。
 
 ## 在线一键部署
 
@@ -33,7 +39,9 @@ MobaXterm 登录后，终端中可运行 `whoami`，应显示 `root`。脚本有
 | 指定 IP 和节点前缀 | `bash /root/ferrylite.sh '你的公网IPv4' 'HK-VPS'` |
 | 每月 1.5 TB 出站流量，15 日重置 | `bash /root/ferrylite.sh auto HK-VPS 1.5TB 15` |
 | 每月 1.5 TB 双向合计，15 日重置 | `bash /root/ferrylite.sh auto HK-VPS 1.5TB 15 sum` |
-| 关闭限额，跳过额度和重置日提示 | `bash /root/ferrylite.sh auto HK-VPS 0` |
+| 关闭限额，跳过重置日和监控接入 | `bash /root/ferrylite.sh auto HK-VPS 0` |
+| 只做本地限额，不接入监控 | `bash /root/ferrylite.sh --local-only auto HK-VPS 1.5TB 15` |
+| 已安装带限额的代理，仅补同步 | `bash /root/ferrylite.sh --sync-only HK-VPS` |
 
 入口通过 HTTPS 下载指定提交的三协议安装器并比对内置 SHA-256。校验失败时安装器不会运行。
 
@@ -52,13 +60,9 @@ MobaXterm 登录后，终端中可运行 `whoami`，应显示 `root`。脚本有
 
 ### 私有监控
 
-普通安装仅在本机执行限额，不向 Komari 注册或上报。要在安装时自动同步额度，请从以下方式中选一种，无需先跑普通安装。
+通过在线一键入口启用非零额度后，代理安装完成时会提示输入 Komari 域名。直接回车即可跳过。若要同步，请确认 VPS 可信并核对域名，再输入管理员 API 密钥。密钥输入时不回显。Windows 上保存的密钥不会自动传给 VPS。
 
-- **个人 Windows 电脑，推荐**。在完整仓库根目录运行 `python scripts/windows_deploy.py`。首次验证并加密保存管理员 API 密钥。以后每次输入新 VPS 信息、额度和重置日，安装成功后自动注册节点并回读核对额度。已经通过普通安装启用限额的 VPS，可用 `python scripts/windows_deploy.py --sync-only` 补同步。
-- **直接在受信任的新 VPS 上执行**。进入可信的完整仓库，运行 `bash scripts/deploy-here.sh auto HK-VPS`。每台 VPS 都需要接触管理员密钥，风险高于 Windows 方式。
-- **已有 Linux 管理机**。可继续运行 `ferry-deploy VPS_IP`，将 `VPS_IP` 换成新机地址。
-
-详细步骤和密钥保管方式见[私有监控部署说明](monitor.md)。
+非交互安装可通过[私有凭据](monitor.md)提供域名和密钥。未提供凭据时仅启用本机限额。加 `--local-only` 可明确跳过监控，即使已预置凭据也会跳过。
 
 ## sing-box 版本和校验
 
@@ -98,7 +102,7 @@ XUDP 把应用的 UDP 数据报封装在 VLESS 连接中。入站只需 TCP 3444
 
 ## 安装完成后
 
-看到 `INSTALLATION COMPLETE`，在 MobaXterm 左侧刷新 `/root/`，下载 `student-proxy.yaml`。
+等待代理安装及所选监控步骤结束后，在 MobaXterm 左侧刷新 `/root/`，下载 `student-proxy.yaml`。
 
 - 一份共享配置可给获授权的使用者导入，无需每人单独部署。
 - 客户端使用支持这三个协议和证书指纹的 Mihomo / Clash Meta 内核。

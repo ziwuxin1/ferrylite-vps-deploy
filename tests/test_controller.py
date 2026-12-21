@@ -17,7 +17,7 @@ class ControllerTest(unittest.TestCase):
             c.provision(remote, '1.1.1.1', 'Demo', '500GB', '32', 'up')
         remote.assert_not_called()
         c.provision(remote, '1.1.1.1', 'Demo VPS', '500GB', '12', 'up')
-        self.assertEqual(remote.call_args.args[0], "bash -s -- 1.1.1.1 'Demo VPS' 500GB 12 up")
+        self.assertEqual(remote.call_args.args[0], "bash -s -- --local-only 1.1.1.1 'Demo VPS' 500GB 12 up")
         self.assertTrue(remote.call_args.args[1].startswith(b'#!/usr/bin/env bash'))
 
     def test_invalid_installation_id(self):

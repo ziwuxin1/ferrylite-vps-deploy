@@ -3,8 +3,8 @@
 ## 2026-12-20
 
 - 新机部署可设置每月流量额度和重置日，支持出站或双向计量。达量后暂停三协议代理，重置后自动恢复。新增 Nikki 月流量卡片和 `sudo ferry-quota status` 查询命令。
-- 新增 [Windows 部署工具](docs/monitor.md)，可用 Python 脚本或单文件 `.pyz` 运行。Komari 管理员 API 密钥验证一次后由 Windows DPAPI 按用户加密保存。安装结束后自动读取新机限额、写入 Komari 并回读核对，也可单独补同步。
-- 支持直接在受信任的新 VPS 上按需同步，保留可选的 Linux 管理机方式。普通安装不自动接入 Komari。
+- [Windows 一键部署](docs/monitor.md)随仓库提供 `FerryLite-Komari.cmd`。首次输入自己的 Komari 域名和 API 密钥，由 Windows DPAPI 按用户加密保存。以后每次部署自动同步并回读流量限额。
+- 在线一键安装器支持在代理安装后选择是否接入 Komari。可预置私有凭据、用 `--local-only` 跳过监控或用 `--sync-only` 单独补同步。保留可选的 Linux 管理机方式。
 - 在线和手动部署每次都查询 sing-box 官方最新稳定版，校验 Linux amd64 发行包的 SHA-256 后安装。查询或校验失败时停止，已有安装保持原样。
 - 首页、通用安装说明和十个地区的一键命令在下载前自动补齐 curl 和 CA 证书。在线和手动安装都会补装缺少的 systemd，检查管理器可用后再部署。需要重启时由用户自行安排。
 - 新增 `install.sh` 一键入口。自动识别唯一公网 IPv4，支持手动指定地址和节点前缀，校验固定版本的安装器后执行。保留原有手动上传方式。

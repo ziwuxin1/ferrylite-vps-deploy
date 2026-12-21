@@ -40,16 +40,21 @@ def credentials(setup=False):
         if setup:
             if not sys.stdin.isatty():
                 raise monitor.MonitorError('请在交互式终端运行 --setup。')
+            monitor.configure_host(input('Komari HTTPS 域名: '))
             key = getpass.getpass('Komari API 密钥（不回显）: ')
             authenticate(key)
-            monitor._save(KEY, {'key': key})
+            monitor._save(KEY, {'key': key, 'host': monitor.HOST})
         else:
             if not KEY.exists():
                 raise monitor.MonitorError('请先在管理机上运行 ferry-deploy --setup。')
             info = KEY.lstat()
             if info.st_uid != 0 or stat.S_IMODE(info.st_mode) != 0o600 or not stat.S_ISREG(info.st_mode):
                 raise monitor.MonitorError('请检查管理机密钥文件权限。')
-            key = json.loads(KEY.read_bytes())['key']
+            saved = monitor._load(KEY)
+            if 'host' not in saved:
+                raise monitor.MonitorError('请用 ferry-deploy --setup 重新绑定域名和密钥。')
+            monitor.configure_host(saved['host'])
+            key = saved['key']
             authenticate(key)
         return key
 
@@ -77,7 +82,7 @@ def session(ip, port):
 def provision(remote, ip, prefix, limit, day, mode):
     quota.options(limit, day, mode)
     # Send the local, checksummed bootstrap as stdin; arguments are always quoted.
-    remote(shlex.join(['bash', '-s', '--', ip, prefix, limit, day, mode]),
+    remote(shlex.join(['bash', '-s', '--', '--local-only', ip, prefix, limit, day, mode]),
            (HERE.parent / 'install.sh').read_bytes())
 
 

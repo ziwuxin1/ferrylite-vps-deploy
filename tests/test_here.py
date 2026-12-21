@@ -80,7 +80,7 @@ class HereTests(unittest.TestCase):
                                 "if true; then").replace("[[ -t 0 ]] || fail", "true || fail")
         script = script.replace("if __name__ == '__main__':", """
 assert sys.argv[1:] == ['sync', '--prefix', 'HK-VPS']
-assert os.read(3, 4096).strip() == b'fake-interactive-test-key'
+assert os.read(3, 4096).splitlines() == [b'monitor.example.invalid', b'fake-interactive-test-key']
 assert all('fake-interactive-test-key' not in v for v in os.environ.values())
 Path('var/lib/ferrylite-registration').mkdir(exist_ok=True)
 Path('var/lib/ferrylite-registration/agent.json').write_text('agent-only')
@@ -92,20 +92,21 @@ if False:""")
         quota = root / 'usr/local/sbin/ferry-quota'
         quota.touch()
         quota.chmod(0o700)
-        def run(*args, unit=''):
+        def run(*args, unit='', host=b'monitor.example.invalid'):
             done = subprocess.run(['bash', '-x', str(runner), *args], cwd=root, timeout=10,
-                                  env={'FIXTURE': unit}, input=SECRET + b'\n', capture_output=True)
+                                  env={'FIXTURE': unit}, input=host + b'\n' + SECRET + b'\n', capture_output=True)
             self.assertNotIn(SECRET, done.stdout + done.stderr)
             return done.returncode
 
         args = ('auto', 'HK-VPS', '2TB', '15', 'sum')
+        self.assertEqual(run('--sync-optional', 'HK-VPS', host=b''), 0)
         self.assertNotEqual(run(*args, unit='komari-agent.service enabled'), 0)
         self.assertNotEqual(run('auto', 'HK-VPS', '0', '15'), 0)
         self.assertFalse((root / 'calls').exists())
         self.assertEqual(run(*args), 0)
         self.assertNotEqual(run(*args), 0)
         self.assertEqual(run('--sync-only', 'HK-VPS'), 0)
-        self.assertEqual((root / 'calls').read_text().splitlines(), ['auto HK-VPS 2TB 15 sum', 'agent', 'agent'])
+        self.assertEqual((root / 'calls').read_text().splitlines(), ['--local-only auto HK-VPS 2TB 15 sum', 'agent', 'agent'])
 
 
 if __name__ == '__main__':

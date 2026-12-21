@@ -1,46 +1,42 @@
 # FerryLite · VPS 三协议部署手册
 
-## 从 Windows 部署并自动同步到 Komari
+部署全新 **Ubuntu 24.04 或 26.04 LTS（x86_64）** VPS，需要独立公网 IPv4 和 root 登录权限。以下两种方式任选一种。
 
-如果你管理 [monitor.ferrylite.cc](https://monitor.ferrylite.cc/)，可从个人电脑直接部署新 VPS。Windows 需要 Python 3.11 或更新版本和 OpenSSH 客户端。无需固定管理服务器，也无需修改 Komari 的 Docker 容器。
+## Windows 一键部署（推荐）
 
-在完整仓库的根目录打开 PowerShell，运行以下命令。
+1. 准备 Python 3.11 或更新版本和 Windows OpenSSH 客户端。在 GitHub 点 **Code → Download ZIP**，完整解压，双击根目录中的 [`FerryLite-Komari.cmd`](FerryLite-Komari.cmd)。
+2. 首次输入自己的 Komari 域名和管理员 API 密钥。验证后，Windows 按当前用户加密保存。换电脑或 Windows 账户后，重新设置一次即可。
+3. 填写 VPS 公网 IPv4、SSH 端口、节点前缀、月额度和重置日，核对 SSH 主机指纹并登录。工具安装代理后会自动向 Komari 注册新节点，写入并核对流量限额，再安装探针。
 
-```powershell
-python scripts/windows_deploy.py
-```
-
-首次使用时，在不回显的提示中粘贴一次 Komari 管理员 API 密钥。验证后由 Windows DPAPI 按当前用户加密保存。选 `1` 部署新机，填写连接信息、月额度和重置日。工具通过 SSH 安装代理，读取新机的实际额度，自动写入 Komari 并回读核对。新 VPS 只收到自己的探针凭据。
-
-已有单文件便携包时，运行 `python FerryLite-Komari.pyz` 即可。详见[首次设置、补同步和其他部署方式](docs/monitor.md)。如果只需要本机限额和 Nikki 流量卡片，请使用下方普通安装。
+管理员密钥留在电脑上，新 VPS 只收到自己的探针凭据。部署完成即可关闭电脑。详见[首次设置和补同步](docs/monitor.md)。
 
 ## 一键部署
 
-这条命令在新 VPS 上执行，不向 Komari 注册节点或上报数据。
-
-用 root 登录全新 **Ubuntu 24.04 LTS 或 26.04 LTS** 的 x86_64 VPS，确认有独立公网 IPv4，复制下面一行。缺少 curl、CA 证书或 systemd 时会自动安装。
+直接在 VPS 上操作时，用 root 登录并执行下面一行。缺少 curl、CA 证书或 systemd 时会自动安装。
 
 ```bash
 (command -v curl >/dev/null && test -s /etc/ssl/certs/ca-certificates.crt || (apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-remove --no-install-recommends curl ca-certificates)) && curl -qfsSL --proto '=https' https://raw.githubusercontent.com/ziwuxin1/ferrylite-vps-deploy/main/install.sh -o /root/ferrylite.sh && bash /root/ferrylite.sh
 ```
+
+启用月额度后，代理安装结束时可输入 Komari 域名和 API 密钥完成同步。**只在可信 VPS 上输入管理密钥**。在域名提示处直接回车可跳过。已预置[两份私有凭据](docs/monitor.md)时会自动同步。
 
 若提示 systemd 尚未启动，请先确认 VPS 支持以 systemd 启动，再手动重启并重新执行同一行。脚本不会自动重启。普通容器请看[常见问题](docs/faq.md#为什么已安装-systemd-仍然不能部署)。
 
 [一键入口](install.sh)自动选择网卡上唯一的公网 IPv4。无法确定时，按提示填写商家提供的地址。入口校验并运行指定提交的安装器。每次新机部署都会下载 [sing-box 官方最新稳定版](https://github.com/SagerNet/sing-box/releases/latest)，生成密钥和配置，启动服务并设置开机自启。已有安装不会自动升级。
 
 1. 确认商家安全组放行 **TCP 34443、UDP 443、TCP 和 UDP 24443**，保留 SSH 端口。
-2. 看到 `INSTALLATION COMPLETE` 后，通过 SFTP 下载 **`/root/student-proxy.yaml`**，妥善保管其中的凭据。
+2. 安装和所选的监控步骤完成后，通过 SFTP 下载 **`/root/student-proxy.yaml`**，妥善保管其中的凭据。
 3. 新配置默认选用 **VLESS Reality + Vision + XUDP**，也可切换到 HY2 或 SS2022。已有 Nikki 配置时按[合并说明](docs/deploy.md#保留原来的机场和其他-vps)添加节点，避免覆盖原来的分流。
 
 已有旧版 Reality 节点可[只更新客户端](docs/maintenance.md#已有节点启用-xudp)。需要指定 IP、手动上传或想先检查脚本时，见[通用安装说明](docs/deploy.md)。
 
 ## 每月流量额度
 
-交互安装时，按提示填写**月额度**（如 `500GB`、`1.5TB` 或 `1TiB`）和**每月重置日**（1 至 31）。输入 `0` 可关闭限额，跳过重置日。默认统计主公网网卡的全部出站流量。达到额度后只暂停三协议代理，保留 SSH 和已安装的 Komari，重置后自动恢复代理。
+交互安装时，按提示填写**月额度**（如 `500GB`、`1.5TB` 或 `1TiB`）和**每月重置日**（1 至 31）。直接在 VPS 上安装时，输入 `0` 可关闭限额，跳过重置日及监控接入。默认统计主公网网卡的全部出站流量。达到额度后只暂停三协议代理，保留 SSH 和已安装的 Komari，重置后自动恢复代理。
 
 启用限额后，在 Nikki 的「代理提供商」中查看「月流量」卡片，或登录 VPS 执行 `sudo ferry-quota status`。详见[计量方式和参数](docs/deploy.md#设置月流量额度)。
 
-已通过普通安装启用限额的 VPS，可在 Windows 上运行 `python scripts/windows_deploy.py --sync-only` 补同步。已有 Linux 管理机也可继续使用 `ferry-deploy VPS_IP`。
+已安装且已启用限额时，可按[原部署方式补同步](docs/monitor.md#补同步与故障恢复)，无需重装代理。
 
 ## 按地区命名
 
@@ -73,7 +69,7 @@ python scripts/windows_deploy.py
 
 ## 这个仓库存什么
 
-只保存通用脚本和文档，没有现有 VPS 的密码、私钥、机场订阅或私人节点。每台新 VPS 安装时独立生成凭据；一份生成配置可供获授权的人共用。现有洛杉矶 IP 没有写死在脚本里。
+仓库仅提供通用脚本、测试和文档。每台新 VPS 安装时独立生成凭据。请勿把私有配置、密码、密钥或订阅地址提交到仓库。
 
 在线安装和手动上传脚本都会跳过预发布版，按 GitHub 提供的 SHA-256 校验发行包。无法确认版本或校验失败时会停止安装。测试范围见[验证记录](VALIDATION.md)。
 

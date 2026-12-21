@@ -41,6 +41,7 @@ PY
 }
 
 main() {
+  if [[ ${1:-} == --local-only ]]; then shift; fi
   case "${1:-}" in -h|--help) usage; return 0 ;; esac
   if (( $# > 5 )); then usage >&2; exit 2; fi
   (( EUID == 0 )) || fail '请用 root 登录新 VPS 后执行。'

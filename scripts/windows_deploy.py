@@ -29,7 +29,7 @@ def asset(name):
 def save_key(home, key):
     controller.authenticate(key)
     with monitor._private_directory(home):
-        monitor._save(home / 'komari.dpapi', {'key': key})
+        monitor._save(home / 'komari.dpapi', {'key': key, 'host': monitor.validated_host(monitor.HOST)})
 
 
 def setup_window(home):
@@ -44,13 +44,23 @@ def setup_window(home):
     panel = ttk.Frame(root, padding=(26, 22))
     panel.pack()
     ttk.Label(panel, text='连接你的 Komari', font=('Microsoft YaHei UI', 15, 'bold')).pack(anchor='w')
-    ttk.Label(panel, text='每台新 VPS 部署完成后，自动把流量额度同步到 monitor.ferrylite.cc。').pack(anchor='w', pady=(6, 15))
-    url = 'https://' + monitor.HOST + '/admin/settings/sign-on'
-    ttk.Button(panel, text='打开 Komari 登录认证设置', command=lambda: webbrowser.open(url)).pack(anchor='w')
+    ttk.Label(panel, text='请输入自己的 Komari HTTPS 域名。请确认地址后再提交密钥。').pack(anchor='w', pady=(6, 8))
+    address = ttk.Entry(panel, width=64, exportselection=False)
+    address.pack(fill='x', pady=(0, 8))
+    address.focus_set()
+
+    def settings():
+        try:
+            host = monitor.validated_host(address.get())
+        except monitor.MonitorError as error:
+            status.configure(text=str(error), foreground='#B2391C')
+            return
+        webbrowser.open('https://' + host + '/admin/settings/sign-on')
+
+    ttk.Button(panel, text='打开 Komari 登录认证设置', command=settings).pack(anchor='w')
     ttk.Label(panel, text='在页面底部复制 API 密钥。若为空，请生成并保存，再粘贴到下方。').pack(anchor='w', pady=(14, 6))
     entry = ttk.Entry(panel, width=64, show='●', exportselection=False)
     entry.pack(fill='x')
-    entry.focus_set()
     ttk.Label(panel, text='密钥仅用当前 Windows 账户加密保存，不会发给新 VPS。').pack(anchor='w', pady=(6, 15))
     status = ttk.Label(panel, text='仅验证连接，不创建或修改任何节点。')
     status.pack(anchor='w')
@@ -74,6 +84,7 @@ def setup_window(home):
             return
         if error:
             status.configure(text=error, foreground='#B2391C')
+            address.configure(state='normal')
             entry.configure(state='normal')
             submit.configure(state='normal')
             entry.focus_set()
@@ -82,8 +93,14 @@ def setup_window(home):
             submit.configure(text='完成', state='normal', command=root.destroy)
 
     def start():
+        try:
+            monitor.configure_host(address.get())
+        except monitor.MonitorError as error:
+            status.configure(text=str(error), foreground='#B2391C')
+            return
         key = entry.get().strip()
         entry.delete(0, 'end')
+        address.configure(state='disabled')
         entry.configure(state='disabled')
         submit.configure(state='disabled')
         status.configure(text='正在验证 Komari 连接…', foreground='#245986')
@@ -101,13 +118,18 @@ def credentials(home, setup=False):
     if setup or not path.exists():
         if not sys.stdin.isatty():
             raise monitor.MonitorError('请从 Windows 终端运行以输入密钥。')
-        print('在 https://monitor.ferrylite.cc/admin/settings/sign-on 页底部复制 API 密钥。')
+        monitor.configure_host(input('你的 Komari HTTPS 域名: '))
+        print('请核对域名，打开后台「登录认证」页底部，复制 API 密钥。')
         key = getpass.getpass('粘贴密钥后回车（不显示输入）: ').strip()
         save_key(home, key)
         print('Komari 已验证。密钥已用当前 Windows 账户加密保存。')
     else:
         with monitor._private_directory(home):
-            key = monitor._load(path)['key']
+            saved = monitor._load(path)
+            if 'host' not in saved:
+                raise monitor.MonitorError('请先运行 --setup 重新绑定域名和密钥。')
+            monitor.configure_host(saved['host'])
+            key = saved['key']
         controller.authenticate(key)
     return key
 
@@ -124,7 +146,7 @@ def server_request(ip, prefix, limit, day, mode, sync_only):
   echo '已有部署，未覆盖原配置。请先核对，必要时只同步。' >&2
   exit 1
 fi
-bash "$tmp/install.sh" {arguments} </dev/null >&2'''
+bash "$tmp/install.sh" --local-only {arguments} </dev/null >&2'''
     # Bash reads the scripts by exact byte count. No privileged token in argv.
     script = rf'''set -euo pipefail
 umask 077
@@ -214,6 +236,7 @@ def main():
     actions.add_argument('--setup', action='store_true', help='一次性验证并加密保存 API 密钥')
     actions.add_argument('--setup-window', action='store_true', help='用本机窗口设置 API 密钥')
     actions.add_argument('--check', action='store_true', help='仅检查已保存的密钥')
+    actions.add_argument('--deploy', action='store_true', help='直接部署新 VPS 并同步额度')
     actions.add_argument('--sync-only', action='store_true', help='仅重试同步，不重装代理')
     parser.add_argument('--mode', choices=('up','sum'), default='up')
     args = parser.parse_args()
@@ -224,14 +247,14 @@ def main():
     if args.setup_window:
         setup_window(home)
         return
-    print('FerryLite   ·   monitor.ferrylite.cc')
+    print('FerryLite   ·   Komari')
     if args.check and not (home / 'komari.dpapi').is_file():
         raise monitor.MonitorError('尚未保存密钥，请先运行 --setup。')
     key = credentials(home, args.setup)
     if args.setup or args.check:
         print('Komari API 连接正常。')
         return
-    if not args.sync_only:
+    if not (args.sync_only or args.deploy):
         choice = input('1  部署新机并同步    2  只同步    回车退出  > ').strip()
         if choice not in ('1', '2'):
             return

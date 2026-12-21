@@ -33,6 +33,9 @@ def line(**changes):
 
 class WindowsDeployTest(unittest.TestCase):
     def setUp(self):
+        host = patch.object(deploy.monitor, 'HOST', 'monitor.example.invalid')
+        host.start()
+        self.addCleanup(host.stop)
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         self.home = Path(directory.name)
@@ -46,8 +49,11 @@ class WindowsDeployTest(unittest.TestCase):
         deploy.save_key(self.home, KEY)
         encrypted = (self.home / 'komari.dpapi').read_bytes()
         self.assertNotIn(KEY.encode(), encrypted)
+        self.assertNotIn(deploy.monitor.HOST.encode(), encrypted)
+        deploy.monitor.HOST = None
         with patch.object(deploy.getpass, 'getpass', side_effect=AssertionError):
             self.assertEqual(deploy.credentials(self.home), KEY)
+        self.assertEqual(deploy.monitor.HOST, 'monitor.example.invalid')
         self.rpc.return_value = dict(logged_in=False)
         with self.assertRaises(deploy.monitor.MonitorError):
             deploy.save_key(self.home, 'example-only-rejected-key')
@@ -137,7 +143,7 @@ class WindowsDeployTest(unittest.TestCase):
             if retry:
                 self.assertFalse(arguments.exists())
             else:
-                self.assertEqual(arguments.read_text().splitlines(), [IP, 'HK VPS', '1.5TB', '23', 'up'])
+                self.assertEqual(arguments.read_text().splitlines(), ['--local-only', IP, 'HK VPS', '1.5TB', '23', 'up'])
                 arguments.unlink()
 
 

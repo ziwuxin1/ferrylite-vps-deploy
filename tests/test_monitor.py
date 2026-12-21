@@ -24,6 +24,9 @@ ROOT = getattr(os, "geteuid", lambda: -1)() == 0
 
 class MonitorTest(unittest.TestCase):
     def setUp(self):
+        host = patch.object(monitor, 'HOST', 'monitor.example.invalid')
+        host.start()
+        self.addCleanup(host.stop)
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.base = Path(tmp.name) / "client"
@@ -77,15 +80,27 @@ class MonitorTest(unittest.TestCase):
     def run_sync(self, **changes):
         return monitor.sync({**STATE, **changes}, self.base, KEY, "Ferry VPS")
 
+    def test_private_origin_only(self):
+        self.assertEqual(monitor.validated_host('https://Panel.example.invalid:9443/'), 'panel.example.invalid:9443')
+        for value in ('', None, 'http://panel.example.invalid', 'abc.invalid:99999',
+                      'https://test@other.invalid', 'test.invalid?secret', 'test.invalid/path',
+                      'test.invalid#fragment', 'test.invalid\\x', 'test.invalid\nOther: test'):
+            with self.assertRaises(monitor.MonitorError):
+                monitor.configure_host(value)
+        monitor.HOST = None
+        with self.assertRaises(monitor.MonitorError):
+            self.run_sync()
+        self.transport.assert_not_called()
+
     def test_create_sync_and_retry(self):
         self.assertEqual(NODE, self.run_sync())
         self.assertRegex(self.calls[1][1]["name"], r"^Ferry VPS-[0-9a-f]{12}$")
         args, kwargs = self.transport.call_args
-        self.assertEqual(("monitor.ferrylite.cc",), args)
+        self.assertEqual(("monitor.example.invalid",), args)
         self.assertTrue(kwargs["context"].check_hostname)
         self.assertEqual(ssl.CERT_REQUIRED, kwargs["context"].verify_mode)
         self.assertEqual(json.loads(monitor.agent_payload(self.base)), {
-            "endpoint": "https://monitor.ferrylite.cc", "token": TOKEN,
+            "endpoint": "https://monitor.example.invalid", "token": TOKEN,
             "month_rotate": 31, "include_nics": "ens3",
             "disable_web_ssh": True, "disable_auto_update": True,
         })

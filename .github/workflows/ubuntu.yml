@@ -102,7 +102,7 @@ jobs:
           state = json.loads(Path('/var/lib/ferrylite-quota/state.json').read_text())
           print(json.dumps(dict(token='temporary-test-fixture', month_rotate=state['day'],
                                 include_nics=state['nic'], disable_web_ssh=True,
-                                disable_auto_update=True, endpoint='https://monitor.ferrylite.cc')))
+                                disable_auto_update=True, endpoint='https://monitor.example.invalid')))
           PY
           sleep 3
           test "$(systemctl show -p PrivateNetwork --value ferrylite-monitor)" = yes

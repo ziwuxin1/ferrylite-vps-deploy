@@ -24,11 +24,19 @@ try:
     with os.fdopen(3) as source, open(sys.argv[1]) as state:
         agent, quota = json.load(source), json.load(state)
     day, nic = quota['day'], quota['nic']
+    endpoint = agent['endpoint']
+    if not isinstance(endpoint, str) or not endpoint.startswith('https://'):
+        raise ValueError
+    domain, sep, port = endpoint[8:].partition(':')
+    if (len(domain) > 253 or '.' not in domain
+            or not all(re.fullmatch(r'[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?', label)
+                       for label in domain.split('.'))
+            or (sep and (not re.fullmatch('[1-9][0-9]{0,4}', port) or int(port) > 65535))):
+        raise ValueError
     if not (type(day) is int and 1 <= day <= 31
             and re.fullmatch(r'[a-zA-Z0-9_][a-zA-Z0-9_.:-]{0,14}', nic)
             and set(agent) == {'endpoint', 'token', 'disable_web_ssh', 'disable_auto_update',
                                'month_rotate', 'include_nics'}
-            and agent['endpoint'] == 'https://monitor.ferrylite.cc'
             and isinstance(agent['token'], str) and agent['token'].strip()
             and agent['disable_web_ssh'] is True and agent['disable_auto_update'] is True
             and type(agent['month_rotate']) is int and agent['month_rotate'] == day

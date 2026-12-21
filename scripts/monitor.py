@@ -16,7 +16,7 @@ import tempfile
 if os.name == "nt":
     import win_secret
 
-HOST = "monitor.ferrylite.cc"
+HOST = None
 STATE = Path("/var/lib/ferrylite-quota/state.json")
 DIRECTORY = Path("/etc/ferrylite-monitor")
 PENDING = ("Registration outcome uncertain. Check registration.json and Komari "
@@ -25,6 +25,24 @@ PENDING = ("Registration outcome uncertain. Check registration.json and Komari "
 
 class MonitorError(Exception):
     """Safe to display. Never include response data or credentials."""
+
+
+def validated_host(value):
+    """Accept only a bare DNS name or its HTTPS origin, never credentials or a path."""
+    if isinstance(value, str) and value.isascii():
+        origin = value.strip().lower().removeprefix('https://').removesuffix('/')
+        domain, sep, port = origin.partition(':')
+        labels = domain.split('.')
+        if (len(domain) <= 253 and len(labels) >= 2
+                and all(re.fullmatch(r'[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?', label) for label in labels)
+                and (not sep or (re.fullmatch('[1-9][0-9]{0,4}', port) and int(port) <= 65535))):
+            return origin
+    raise MonitorError('请填写自己的 Komari HTTPS 域名，可带端口，请勿包含后台路径。')
+
+
+def configure_host(value):
+    global HOST
+    HOST = validated_host(value)
 
 
 def _unique_fields(pairs):
@@ -40,7 +58,7 @@ def _rpc(key, method, params):
     # Direct TLS with certificate and hostname verification, no redirects or proxies.
     tls = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
     tls.load_default_certs()
-    with contextlib.closing(http.client.HTTPSConnection(HOST, timeout=15, context=tls)) as conn:
+    with contextlib.closing(http.client.HTTPSConnection(validated_host(HOST), timeout=15, context=tls)) as conn:
         conn.request("POST", "/api/rpc2", body=body, headers={
             "Authorization": "Bearer " + key, "Content-Type": "application/json",
         })
@@ -176,7 +194,7 @@ def _agent(token, day, nic):
             or not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.:-]{0,14}", nic)):
         raise MonitorError("Invalid agent quota settings.")
     return {
-        "endpoint": "https://" + HOST, "token": token,
+        "endpoint": "https://" + validated_host(HOST), "token": token,
         "month_rotate": day, "include_nics": nic,
         "disable_web_ssh": True, "disable_auto_update": True,
     }
