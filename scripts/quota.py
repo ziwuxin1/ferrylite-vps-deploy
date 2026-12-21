@@ -20,12 +20,16 @@ UNITS = {'GB': 10**9, 'TB': 10**12, 'GIB': 2**30, 'TIB': 2**40}
 NIC = re.compile(r'[a-zA-Z0-9_][a-zA-Z0-9_.:-]{0,14}')
 
 
-def options(limit, day, mode):
-    match = re.fullmatch(r'([0-9]{1,16})(?:\.([0-9]{1,16}))?([GT]I?B)?', limit.upper())
+def _bytes(value):
+    match = re.fullmatch(r'([0-9]{1,16})(?:\.([0-9]{1,16}))?([GT]I?B)?', value.upper())
     if not match:
-        raise ValueError('请输入流量额度，例如 500GB、1.5TB、500GiB 或 1TiB。')
+        raise ValueError('请输入流量，例如 500GB、1.5TB、500GiB 或 1TiB。')
     whole, fraction, unit = match.groups('')
-    size = int(whole + fraction) * UNITS[unit or 'GB'] // 10**len(fraction)
+    return int(whole + fraction) * UNITS[unit or 'GB'] // 10**len(fraction)
+
+
+def options(limit, day, mode):
+    size = _bytes(limit)
     if not 10**6 <= size < 2**53:
         raise ValueError('额度必须在 1 MB 到 9007199254740991 字节之间。')
     if not re.fullmatch(r'[0-9]{1,2}', day) or not 1 <= int(day) <= 31:
@@ -35,13 +39,29 @@ def options(limit, day, mode):
     return dict(limit=size, day=int(day), mode=mode)
 
 
-def next_reset(now, day):
-    """Use host-local midnight. A missing day falls on the following first."""
-    local = dt.datetime.fromtimestamp(now)
+def calibration(limit, day, mode, used='0', timezone='local'):
+    config = options(limit, day, mode)
+    initial_used = _bytes(used)
+    if initial_used >= config['limit']:
+        raise ValueError('本期已用流量必须小于月额度。')
+    if timezone not in ('local', 'UTC'):
+        raise ValueError('计费时区应为 local 或 UTC。')
+    return dict(config, initial_used=initial_used, timezone=timezone)
+
+
+def _install_config(limit, day, mode):
+    return calibration(limit, day, mode, os.environ.get('FERRY_USED', '0'),
+                       os.environ.get('FERRY_QUOTA_TZ', 'local'))
+
+
+def next_reset(now, day, timezone='local'):
+    """Use billing midnight. A missing day falls on the following first."""
+    zone = dt.timezone.utc if timezone == 'UTC' else None
+    local = dt.datetime.fromtimestamp(now, zone)
     for offset in (0, 1):
         year, month = divmod(local.year * 12 + local.month - 1 + offset, 12)
         last = calendar.monthrange(year, month + 1)[1]
-        date = dt.datetime(year, month + 1, 1) + dt.timedelta(days=min(day - 1, last))
+        date = dt.datetime(year, month + 1, 1, tzinfo=zone) + dt.timedelta(days=min(day - 1, last))
         if date.timestamp() > now:
             return int(date.timestamp())
 
@@ -75,9 +95,14 @@ def usage(state):
 
 
 def check(state):
+    if not isinstance(state, dict):
+        raise ValueError('无效的流量状态，已停止操作。')
     fields = ('limit', 'day', 'tx', 'rx', 'last_tx', 'last_rx', 'next_reset')
+    initial = state.get('initial_used', 0)
     if not (all(type(state[k]) is int and state[k] >= 0 for k in fields)
             and 10**6 <= state['limit'] < 2**53 and 1 <= state['day'] <= 31
+            and type(initial) is int and 0 <= initial < state['limit'] and initial <= state['tx']
+            and state.get('timezone', 'local') in ('local', 'UTC')
             and state['mode'] in ('up', 'sum') and NIC.fullmatch(state['nic'])
             and state['boot_id'] and state['next_reset'] > 0
             and state['blocked'] is (usage(state) >= state['limit'])
@@ -90,7 +115,10 @@ def advance(state, current, now):
     """Preserve accrued bytes across restarts. Never charge a stale month twice."""
     updated = {**state, **current}
     if now >= state['next_reset']:
-        updated.update(tx=0, rx=0, next_reset=next_reset(now, state['day']))
+        boundary = next_reset(now, state['day'], state.get('timezone', 'local'))
+        updated.update(tx=0, rx=0, next_reset=boundary)
+        if 'initial_used' in state:
+            updated['initial_used'] = 0
     else:
         for key in ('tx', 'rx'):
             old, new = state['last_' + key], current['last_' + key]
@@ -132,6 +160,16 @@ def enforce(state):
 
 def read_state():
     return check(json.loads(STATE.read_text()))
+
+
+def report():
+    """Get a current, read-only billing sample for the dashboard handshake."""
+    state = read_state()
+    now = time.time()
+    current = advance(state, sample(state['nic']), now)
+    fields = ('limit', 'day', 'mode', 'tx', 'rx', 'next_reset')
+    offset = 0 if state.get('timezone') == 'UTC' else time.localtime(now).tm_gmtoff / 3600
+    return dict({k: current[k] for k in fields}, sampled=now, tz=offset)
 
 
 def usage_server(token, port=39119):
@@ -178,10 +216,13 @@ def update_locked(command, args):
         if os.path.lexists(STATE):
             raise ValueError('已存在流量状态，拒绝重置。')
         limit, day, address = args[:3]
-        config = options(limit, day, args[3] if len(args) == 4 else 'up')
+        config = _install_config(limit, day, args[3] if len(args) == 4 else 'up')
         nic = interface(address)
-        persist(dict(config, nic=nic, **sample(nic), tx=0, rx=0, blocked=False,
-                     next_reset=next_reset(time.time(), config['day']), pending=None))
+        current = sample(nic)
+        boundary = next_reset(time.time(), config['day'], config['timezone'])
+        # The provider's starting total counts once, including for bidirectional plans.
+        persist(dict(config, nic=nic, **current, tx=config['initial_used'], rx=0,
+                     blocked=False, next_reset=boundary, pending=None))
         return
     old = read_state()
     state = advance(old, sample(old['nic']), time.time())
@@ -210,21 +251,27 @@ def main(args):
         with usage_server(token) as server:
             server.serve_forever()
     elif args and args[0] == 'validate' and len(args) == 4:
-        options(*args[1:])
+        _install_config(*args[1:])
+    elif args == ['report']:
+        print(json.dumps(report()))
     elif args in (['allow'], ['status']):
         state = read_state()
         if args == ['allow']:
             return int(state['blocked'])
         mode = '出站' if state['mode'] == 'up' else '双向'
         status = '已达限额' if state['blocked'] else '未达限额'
-        reset = time.strftime('%Y-%m-%d %H:%M:%S %Z', time.localtime(state['next_reset']))
-        print(f"网卡 {state['nic']}（{mode}）  已用 {usage(state):,} / {state['limit']:,} 字节"
-              f"  {status}  下次重置 {reset}")
+        if state.get('timezone') == 'UTC':
+            reset = time.strftime('%Y-%m-%d %H:%M:%S UTC', time.gmtime(state['next_reset']))
+        else:
+            reset = time.strftime('%Y-%m-%d %H:%M:%S %Z', time.localtime(state['next_reset']))
+        used = usage(state)
+        print(f"网卡 {state['nic']}（{mode}）  已用 {used:,} / {state['limit']:,} 字节"
+              f"  剩余 {max(0, state['limit'] - used):,} 字节  {status}  下次重置 {reset}")
     elif args in (['tick'], ['save']) or (len(args) in (4, 5) and args[0] == 'init'):
         update(args[0], args[1:])
     else:
         raise ValueError('quota.py init LIMIT DAY IP [up|sum] | validate LIMIT DAY MODE | '
-                         'tick | save | allow | status')
+                         'tick | save | allow | status | report')
     return 0
 
 
