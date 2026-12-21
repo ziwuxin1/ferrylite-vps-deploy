@@ -42,6 +42,10 @@
 
 已经找到旧服务、配置或生成文件，脚本按设计停止，防止覆盖正在使用的凭据。用维护文档中的状态/日志命令检查，不要把新机安装器当升级命令。
 
+## 无法获取或校验 sing-box 最新稳定版怎么办？
+
+请检查 VPS 能否访问 `api.github.com` 和 GitHub 发行包下载地址。若 GitHub 提示请求次数超限，等限额恢复后重试。若缺少 Linux amd64 发行包或 SHA-256 摘要，或重新下载后校验仍失败，请等待[官方发行页](https://github.com/SagerNet/sing-box/releases/latest)更新，保留校验步骤。
+
 ## $'\r': command not found
 
 上传文件被编辑器改成 Windows 换行。下载仓库原始脚本，或先执行以下命令转回 LF，再运行：

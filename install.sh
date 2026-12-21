@@ -79,8 +79,8 @@ main() {
   [[ -n "$address" && "$(public_ipv4 "$address")" == "$address" ]] || fail '请输入有效的公网 IPv4。'
 
   # Pin the audited installer independently of the branch used to get this launcher.
-  local revision=f68683f8ef0066b489a65a8a2254a039f7718633
-  local checksum=6d2db291f9b104ed71b66370b0fe71b21e4622338e4405e2670d8f4dfa73cc00
+  local revision=09aba5c6a8fed59616e1cd79198c119ae30c0f99
+  local checksum=9773fa0375912d3adedb3c23acbf42725d9d0f64b1eb5f6762e74d1260b9d21f
   local url="https://raw.githubusercontent.com/ziwuxin1/ferrylite-vps-deploy/$revision/scripts/setup-vps-3in1.sh"
   installer=$(mktemp /tmp/ferrylite.XXXXXXXXXX)
   trap 'rm -f -- "$installer"' EXIT

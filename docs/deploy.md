@@ -32,7 +32,11 @@ MobaXterm 登录后，终端中可运行 `whoami`，应显示 `root`。脚本有
 | 自动选择 IP，自定义节点前缀 | `bash /root/ferrylite.sh auto HK-VPS` |
 | 指定 IP 和节点前缀 | `bash /root/ferrylite.sh '你的公网IPv4' 'HK-VPS'` |
 
-入口通过 HTTPS 下载指定提交的三协议安装器并比对内置 SHA-256。校验失败时安装器不会运行。安装器还会校验 sing-box 发行包。脚本完成后请直接按下方说明导入配置。
+入口通过 HTTPS 下载指定提交的三协议安装器并比对内置 SHA-256。校验失败时安装器不会运行。
+
+## sing-box 版本和校验
+
+在线安装和手动上传脚本都会在每次新机部署时查询 [SagerNet/sing-box 的最新稳定版](https://api.github.com/repos/SagerNet/sing-box/releases/latest)，排除草稿和预发布版。安装器只下载该版本的 `sing-box-<版本号>-linux-amd64.tar.gz`，解压前核对 GitHub 为这个文件提供的 SHA-256。若查询失败、缺少对应文件或摘要、校验不通过，安装会停止，不会回退到旧版。
 
 ## 手动上传方式
 
