@@ -4,8 +4,8 @@ set -euo pipefail
 umask 077
 
 usage() {
-  echo '用法: bash install.sh [auto|公网IPv4] [节点名称前缀]'
-  echo '示例: bash install.sh auto HK-VPS'
+  echo '用法: bash install.sh [auto|公网IPv4] [节点名称前缀 [月额度 [重置日 [up|sum]]]]'
+  echo '示例: bash install.sh auto HK-VPS 1.5TB 15'
 }
 
 fail() {
@@ -42,7 +42,7 @@ PY
 
 main() {
   case "${1:-}" in -h|--help) usage; return 0 ;; esac
-  if (( $# > 2 )); then usage >&2; exit 2; fi
+  if (( $# > 5 )); then usage >&2; exit 2; fi
   (( EUID == 0 )) || fail '请用 root 登录新 VPS 后执行。'
   source /etc/os-release
   case "${ID:-}:${VERSION_ID:-}:$(uname -m)" in
@@ -79,8 +79,8 @@ main() {
   [[ -n "$address" && "$(public_ipv4 "$address")" == "$address" ]] || fail '请输入有效的公网 IPv4。'
 
   # Pin the audited installer independently of the branch used to get this launcher.
-  local revision=09aba5c6a8fed59616e1cd79198c119ae30c0f99
-  local checksum=9773fa0375912d3adedb3c23acbf42725d9d0f64b1eb5f6762e74d1260b9d21f
+  local revision=711b49954087b613d97218cd5eb4dfb4407d7274
+  local checksum=3d822e3469f90a59b0a516294d8c9ce847a1f16b9ff7125077db783fe4ea85e6
   local url="https://raw.githubusercontent.com/ziwuxin1/ferrylite-vps-deploy/$revision/scripts/setup-vps-3in1.sh"
   installer=$(mktemp /tmp/ferrylite.XXXXXXXXXX)
   trap 'rm -f -- "$installer"' EXIT
@@ -90,7 +90,7 @@ main() {
   printf '%s  %s\n' "$checksum" "$installer" | sha256sum -c - ||
     fail '安装脚本的 SHA-256 校验失败，已停止。'
   unset PROXY_BINARY PROXY_CONFIG_DIR PROXY_CLIENT_FILE
-  bash "$installer" "$address" "$prefix"
+  bash "$installer" "$address" "$prefix" "${@:3}"
   echo '部署完成。请通过 SFTP 下载 /root/student-proxy.yaml，勿公开分享。'
   echo '默认 VLESS Reality + Vision + XUDP，另有 HY2 和 SS2022。'
 }

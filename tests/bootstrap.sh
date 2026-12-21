@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # Run from the repository root on the corresponding GitHub-hosted Ubuntu VM.
 set -euo pipefail
-python3 tests/test_release.py
 source /etc/os-release
 line=$(grep -F 'raw.githubusercontent.com/ziwuxin1/ferrylite-vps-deploy/main/install.sh' README.md)
 bash -n -c "$line"

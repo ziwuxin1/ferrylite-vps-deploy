@@ -3,8 +3,8 @@ on:
   push:
     paths:
       - install.sh
-      - scripts/setup-vps-3in1.sh
-      - tests/bootstrap.sh
+      - scripts/**
+      - tests/**
       - README.md
       - docs/deploy.md
       - docs/regions/*.md
@@ -29,8 +29,11 @@ jobs:
         run: |
           bash -n install.sh
           bash -n scripts/setup-vps-3in1.sh
+          bash -n scripts/install-monitor-agent.sh
+          sudo /usr/bin/python3 -B -m unittest discover -s tests
           sha256sum -c SHA256SUMS
           grep -Fq "local checksum=$(sha256sum scripts/setup-vps-3in1.sh | cut -d' ' -f1)" install.sh
+          grep -Fq "quota_sha=$(sha256sum scripts/quota.py | cut -d' ' -f1)" scripts/setup-vps-3in1.sh
       - name: Test missing curl and systemd in a minimal Ubuntu container
         run: bash tests/bootstrap.sh
       - name: Stop before deployment if the system manager is unreachable
@@ -75,10 +78,12 @@ jobs:
           sudo bash -eu <<'TEST'
           ip() { printf '1: eth0 inet %s/24 scope global eth0\n' 10.0.0.2 1.1.1.1; }
           export -f ip
-          bash install.sh
+          bash install.sh auto VPS 2TB 15
           TEST
           sudo systemctl is-active --quiet student-proxy
           sudo systemctl stop student-proxy
+      - name: Exercise monthly limits and private usage card
+        run: sudo env GITHUB_ACTIONS=true bash tests/quota-integration.sh
       - name: Verify generated client and server settings without printing secrets
         run: |
           sudo /usr/bin/python3 - <<'PY'
