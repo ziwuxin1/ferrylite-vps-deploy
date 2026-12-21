@@ -229,19 +229,22 @@ restore() {
     if (( failed )); then warn "快照已保留，请检查错误后重试 rollback。"; return 1; fi
     return 0
 }
+undo_trial() {
+    # Do the rollback in the normal shell on a failed write. EXIT is a
+    # fallback for interruptions, where shell versions handle $? differently.
+    undo=0
+    trap '' HUP INT TERM
+    warn "试用中断，尝试恢复改动。"
+    if restore "$attempted"; then
+        mv -T -- "$SNAP" "$STATE/last" || warn "快照未归档，请检查 $SNAP。"
+    else
+        warn "恢复不完整，请查看 $SNAP。"
+    fi
+}
 cleanup() {
     local rc=$?
     trap - EXIT
-    trap '' HUP INT TERM
-    if (( undo )); then
-        warn "试用中断，尝试恢复改动。"
-        if restore "$attempted"; then
-            mv -T -- "$SNAP" "$STATE/last" || warn "快照未归档，请检查 $SNAP。"
-        else
-            warn "恢复不完整，请查看 $SNAP。"
-        fi
-        rc=1
-    fi
+    if (( undo )); then undo_trial; rc=1; fi
     if [[ -n $tmp ]]; then rm -f -- "$tmp" || true; fi
     exit "$rc"
 }
@@ -271,10 +274,15 @@ apply() {
     undo=1
     for line in "${edits[@]}"; do
         IFS='|' read -r key old new <<<"$line"
-        cur=$(value "$key")
-        [[ $cur == "$old" ]] || die "$key 在试用前发生变化"
+        if ! cur=$(value "$key") || [[ $cur != "$old" ]]; then
+            undo_trial
+            die "$key 在试用前发生变化或无法读取"
+        fi
         attempted=$((attempted + 1))
-        write_value "$key" "$new" || die "写入或回读失败 $key"
+        if ! write_value "$key" "$new"; then
+            undo_trial
+            die "写入或回读失败 $key"
+        fi
     done
     undo=0
     say "试用成功。用新连接测试，满意后运行 save，撤销用 rollback。"
@@ -332,7 +340,7 @@ mkdir -p -- "$STATE"
 exec 9<"$STATE"
 flock -n 9 || die "另一个实例正在操作，请稍后重试"
 trap cleanup EXIT
-trap 'exit 130' HUP INT TERM
+trap 'if (( undo )); then undo_trial; fi; exit 130' HUP INT TERM
 case "$action" in
     apply) apply ;;
     save) save ;;
