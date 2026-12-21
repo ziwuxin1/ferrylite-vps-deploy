@@ -20,6 +20,14 @@
 
 已有客户端和 VPS 上的 YAML 副本不会自动同步。如果仍要分发旧文件，记得同步修改。需要回退时恢复备份即可。
 
+## 查看月流量
+
+只在安装时启用限额的 VPS 上执行 `sudo ferry-quota status`。输出包括计费网卡、出站或双向计量方式、本期已用字节数、总额度、是否达量和下次重置时间。
+
+Nikki 的「月流量」卡片每 5 分钟经这台 VPS 的 Reality 节点刷新。达量后该节点暂停，卡片可能保留上次的数值。此时通过 SSH 查询本机状态即可。若怀疑计量或查询服务异常，执行 `systemctl status ferrylite-quota.timer ferrylite-usage.service --no-pager`。
+
+本期累计值保存在 `/var/lib/ferrylite-quota/state.json`。重启不会清零，请保留该文件。每个周期按 VPS 所在时区的重置日零点重新计量，因达量而停止的代理会自动恢复。
+
 ## 状态和日志
 
 以下命令在 VPS 的 root SSH 终端执行。

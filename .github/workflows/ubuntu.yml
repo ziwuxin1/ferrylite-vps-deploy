@@ -30,6 +30,7 @@ jobs:
           bash -n install.sh
           bash -n scripts/setup-vps-3in1.sh
           bash -n scripts/install-monitor-agent.sh
+          bash -n scripts/install-controller.sh
           sudo /usr/bin/python3 -B -m unittest discover -s tests
           sha256sum -c SHA256SUMS
           grep -Fq "local checksum=$(sha256sum scripts/setup-vps-3in1.sh | cut -d' ' -f1)" install.sh
@@ -84,6 +85,27 @@ jobs:
           sudo systemctl stop student-proxy
       - name: Exercise monthly limits and private usage card
         run: sudo env GITHUB_ACTIONS=true bash tests/quota-integration.sh
+      - name: Install management CLI and test agent with no external network
+        run: |
+          sudo bash scripts/install-controller.sh
+          sudo /usr/local/sbin/ferry-deploy --help
+          sudo bash -euo pipefail <<'TEST'
+          mkdir -p /run/systemd/system/ferrylite-monitor.service.d
+          printf '[Service]\nPrivateNetwork=yes\n' > /run/systemd/system/ferrylite-monitor.service.d/test.conf
+          systemctl daemon-reload
+          /usr/bin/python3 - <<'PY' | bash scripts/install-monitor-agent.sh
+          from pathlib import Path
+          import json
+          state = json.loads(Path('/var/lib/ferrylite-quota/state.json').read_text())
+          print(json.dumps(dict(token='temporary-test-fixture', month_rotate=state['day'],
+                                include_nics=state['nic'], disable_web_ssh=True,
+                                disable_auto_update=True, endpoint='https://monitor.ferrylite.cc')))
+          PY
+          sleep 3
+          test "$(systemctl show -p PrivateNetwork --value ferrylite-monitor)" = yes
+          systemctl is-active --quiet ferrylite-monitor
+          systemctl stop ferrylite-monitor
+          TEST
       - name: Verify generated client and server settings without printing secrets
         run: |
           sudo /usr/bin/python3 - <<'PY'
