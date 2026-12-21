@@ -52,7 +52,13 @@ MobaXterm 登录后，终端中可运行 `whoami`，应显示 `root`。脚本有
 
 ### 私有监控
 
-普通安装不会自动向私有监控面板上报。若需要把新 VPS 纳入 Komari，改在配置好的管理机上运行 `ferry-deploy VPS_IP`，将 `VPS_IP` 换成新机地址。按提示填写月额度和重置日后，管理机会自动接入 Komari，并通过认证接口回读核对额度。详见[私有监控部署说明](monitor.md)。
+普通安装仅在本机执行限额，不向 Komari 注册或上报。要在安装时自动同步额度，请从以下方式中选一种，无需先跑普通安装。
+
+- **个人 Windows 电脑，推荐**。在完整仓库根目录运行 `python scripts/windows_deploy.py`。首次验证并加密保存管理员 API 密钥。以后每次输入新 VPS 信息、额度和重置日，安装成功后自动注册节点并回读核对额度。已经通过普通安装启用限额的 VPS，可用 `python scripts/windows_deploy.py --sync-only` 补同步。
+- **直接在受信任的新 VPS 上执行**。进入可信的完整仓库，运行 `bash scripts/deploy-here.sh auto HK-VPS`。每台 VPS 都需要接触管理员密钥，风险高于 Windows 方式。
+- **已有 Linux 管理机**。可继续运行 `ferry-deploy VPS_IP`，将 `VPS_IP` 换成新机地址。
+
+详细步骤和密钥保管方式见[私有监控部署说明](monitor.md)。
 
 ## sing-box 版本和校验
 

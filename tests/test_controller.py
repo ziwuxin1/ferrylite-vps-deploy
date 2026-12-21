@@ -35,11 +35,10 @@ class ControllerTest(unittest.TestCase):
         def register(state, directory, token, prefix):
             self.assertEqual((state, token, prefix), (fields, key, 'Demo'))
             self.assertEqual(directory.name, '1.1.1.1-22-'+ident)
-            directory.mkdir()
-            (directory/'agent.json').write_bytes(conf)
             return 'test-node'
         with tempfile.TemporaryDirectory() as tmp, patch.object(c, 'HOME', Path(tmp)), \
                 patch.object(c.monitor, 'sync', side_effect=register), \
+                patch.object(c.monitor, 'agent_payload', return_value=conf), \
                 patch.object(c.monitor, '_rpc', return_value={'version':'1.6.20','uuid':'test-node'}):
             c.connect_monitor(remote, '1.1.1.1', 22, 'Demo', key)
         self.assertEqual(remote.call_count, 2)

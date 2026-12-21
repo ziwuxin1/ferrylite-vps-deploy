@@ -1,6 +1,22 @@
 # FerryLite · VPS 三协议部署手册
 
+## 从 Windows 部署并自动同步到 Komari
+
+如果你管理 [monitor.ferrylite.cc](https://monitor.ferrylite.cc/)，可从个人电脑直接部署新 VPS。Windows 需要 Python 3.11 或更新版本和 OpenSSH 客户端。无需固定管理服务器，也无需修改 Komari 的 Docker 容器。
+
+在完整仓库的根目录打开 PowerShell，运行以下命令。
+
+```powershell
+python scripts/windows_deploy.py
+```
+
+首次使用时，在不回显的提示中粘贴一次 Komari 管理员 API 密钥。验证后由 Windows DPAPI 按当前用户加密保存。选 `1` 部署新机，填写连接信息、月额度和重置日。工具通过 SSH 安装代理，读取新机的实际额度，自动写入 Komari 并回读核对。新 VPS 只收到自己的探针凭据。
+
+已有单文件便携包时，运行 `python FerryLite-Komari.pyz` 即可。详见[首次设置、补同步和其他部署方式](docs/monitor.md)。如果只需要本机限额和 Nikki 流量卡片，请使用下方普通安装。
+
 ## 一键部署
+
+这条命令在新 VPS 上执行，不向 Komari 注册节点或上报数据。
 
 用 root 登录全新 **Ubuntu 24.04 LTS 或 26.04 LTS** 的 x86_64 VPS，确认有独立公网 IPv4，复制下面一行。缺少 curl、CA 证书或 systemd 时会自动安装。
 
@@ -24,7 +40,7 @@
 
 启用限额后，在 Nikki 的「代理提供商」中查看「月流量」卡片，或登录 VPS 执行 `sudo ferry-quota status`。详见[计量方式和参数](docs/deploy.md#设置月流量额度)。
 
-普通安装不会自动向私有监控面板发送数据。需要自动接入 Komari 时，请先按[私有监控部署说明](docs/monitor.md)配置管理机，再在管理机上运行 `ferry-deploy VPS_IP`。
+已通过普通安装启用限额的 VPS，可在 Windows 上运行 `python scripts/windows_deploy.py --sync-only` 补同步。已有 Linux 管理机也可继续使用 `ferry-deploy VPS_IP`。
 
 ## 按地区命名
 

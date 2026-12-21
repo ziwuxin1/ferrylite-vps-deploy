@@ -29,7 +29,7 @@ class MonitorTest(unittest.TestCase):
         self.base = Path(tmp.name) / "client"
         self.registration = self.base / "registration.json"
         self.agent = self.base / "agent.json"
-        if not ROOT:
+        if os.name != "nt" and not ROOT:
             self.base.mkdir(mode=0o700)
             unlock = patch.object(monitor, "_private_directory", contextlib.nullcontext)
             unlock.start()
@@ -84,7 +84,7 @@ class MonitorTest(unittest.TestCase):
         self.assertEqual(("monitor.ferrylite.cc",), args)
         self.assertTrue(kwargs["context"].check_hostname)
         self.assertEqual(ssl.CERT_REQUIRED, kwargs["context"].verify_mode)
-        self.assertEqual(json.loads(self.agent.read_bytes()), {
+        self.assertEqual(json.loads(monitor.agent_payload(self.base)), {
             "endpoint": "https://monitor.ferrylite.cc", "token": TOKEN,
             "month_rotate": 31, "include_nics": "ens3",
             "disable_web_ssh": True, "disable_auto_update": True,
@@ -94,14 +94,18 @@ class MonitorTest(unittest.TestCase):
         self.assertEqual(NODE, self.run_sync())
         self.assertEqual(NODE, self.run_sync(mode="sum", day=7))
         self.assertEqual("sum", self.client["traffic_limit_type"])
-        self.assertEqual(7, json.loads(self.agent.read_bytes())["month_rotate"])
+        self.assertEqual(7, json.loads(monitor.agent_payload(self.base))["month_rotate"])
         methods = [method for method, _ in self.calls]
         self.assertEqual(1, methods.count("admin:addClient"))
         self.assertEqual(2, methods.count("admin:editClient"))
         for file in self.base.iterdir():
             self.assertNotIn(KEY.encode(), file.read_bytes())
+            if os.name == "nt":
+                self.assertNotIn(TOKEN.encode(), file.read_bytes())
             if os.name == "posix":
                 self.assertEqual(0o600, file.stat().st_mode & 0o777)
+        if os.name == "posix":
+            self.assertEqual(self.agent.read_bytes(), monitor.agent_payload(self.base))
 
     def test_lost_creation_response_never_duplicates(self):
         self.fault = "admin:addClient"
@@ -109,7 +113,7 @@ class MonitorTest(unittest.TestCase):
             with self.assertRaisesRegex(monitor.MonitorError, "uncertain") as raised:
                 self.run_sync()
             self.assertNotIn(KEY, str(raised.exception))
-        self.assertTrue(json.loads(self.registration.read_bytes())["pending"])
+        self.assertTrue(monitor._load(self.registration)["pending"])
         self.assertEqual(2, len(self.calls))
         self.assertFalse(self.agent.exists())
 
@@ -153,6 +157,28 @@ class MonitorTest(unittest.TestCase):
         with self.assertRaises(monitor.MonitorError):
             self.run_sync()
         self.transport.assert_not_called()
+
+    def test_do_not_forward_stale_or_unexpected_fields(self):
+        self.run_sync()
+        agent = monitor._load(self.agent)
+        for change in ({"token": "B" * 22}, {"disable_web_ssh": False},
+                       {"disable_auto_update": 1}, {"admin_key": "not-for-the-agent"},
+                       {"month_rotate": False}, {"include_nics": "*"}):
+            monitor._save(self.agent, {**agent, **change})
+            with self.assertRaises(monitor.MonitorError):
+                monitor.agent_payload(self.base)
+
+    @unittest.skipUnless(os.name == "nt", "requires Windows DPAPI")
+    def test_reject_unprotected_or_corrupt_node_state(self):
+        self.run_sync()
+        seen = len(self.calls)
+        for invalid in (b"{}", self.registration.read_bytes()[:24]):
+            self.registration.write_bytes(invalid)
+            with self.assertRaises(monitor.MonitorError):
+                self.run_sync()
+            with self.assertRaises(monitor.MonitorError):
+                monitor.agent_payload(self.base)
+        self.assertEqual(seen, len(self.calls))
 
     def test_deny_redirect_or_invalid_responses(self):
         self.response.status = 307

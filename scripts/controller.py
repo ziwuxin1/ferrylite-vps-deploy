@@ -101,7 +101,11 @@ def connect_monitor(remote, ip, port, prefix, key):
     node = monitor.sync(state, folder, key, prefix)
     script = (HERE / 'install-monitor-agent.sh').read_text(encoding='utf-8')
     # Only the agent JSON goes on stdin. Keep credentials out of process arguments.
-    remote('bash -c ' + shlex.quote(script), (folder / 'agent.json').read_bytes())
+    remote('bash -c ' + shlex.quote(script), monitor.agent_payload(folder))
+    verify_agent(key, node)
+
+
+def verify_agent(key, node):
     print('已回读 Komari 额度并启动探针。节点编号', node, flush=True)
     for _ in range(12):
         try:

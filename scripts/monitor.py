@@ -13,6 +13,9 @@ import stat
 import sys
 import tempfile
 
+if os.name == "nt":
+    import win_secret
+
 HOST = "monitor.ferrylite.cc"
 STATE = Path("/var/lib/ferrylite-quota/state.json")
 DIRECTORY = Path("/etc/ferrylite-monitor")
@@ -61,12 +64,26 @@ def _rpc(key, method, params):
     return result
 
 
+def _serialize(data):
+    return (json.dumps(data, ensure_ascii=False) + "\n").encode("utf-8")
+
+
+def _load(path):
+    payload = path.read_bytes()
+    if os.name == "nt":
+        payload = win_secret.unprotect(payload)
+    return json.loads(payload, object_pairs_hook=_unique_fields)
+
+
 def _save(path, data):
+    payload = _serialize(data)
+    if os.name == "nt":
+        # Protect first, including for the temporary file and pending marker.
+        payload = win_secret.protect(payload)
     fd, tmp = tempfile.mkstemp(dir=path.parent)
     try:
-        with os.fdopen(fd, "w", encoding="utf-8") as stream:
-            json.dump(data, stream, ensure_ascii=False)
-            stream.write("\n")
+        with os.fdopen(fd, "wb") as stream:
+            stream.write(payload)
             stream.flush()
             os.fsync(stream.fileno())
         os.replace(tmp, path)
@@ -83,6 +100,10 @@ def _save(path, data):
 @contextlib.contextmanager
 def _private_directory(directory):
     """The controller supplies a dedicated directory in a trusted parent."""
+    if os.name == "nt":
+        with win_secret.exclusive(directory):
+            yield
+        return
     import fcntl
     directory.mkdir(mode=0o700, exist_ok=True)
     fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
@@ -104,7 +125,7 @@ def _private_directory(directory):
         os.close(fd)
 
 
-def _valid_registration(record, key):
+def _valid_registration(record, key=None):
     if not isinstance(record, dict):
         return False
     token = record.get("token")
@@ -112,12 +133,12 @@ def _valid_registration(record, key):
     return (isinstance(node, str)
             and re.fullmatch(r"[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}", node)
             and isinstance(token, str) and re.fullmatch(r"[A-Za-z0-9]{22}", token)
-            and key not in token and key not in node)
+            and (key is None or (key not in token and key not in node)))
 
 
 def _register(path, key, prefix):
     if path.exists():
-        record = json.loads(path.read_bytes())
+        record = _load(path)
         if isinstance(record, dict) and record.get("pending"):
             raise MonitorError(PENDING)
         if not _valid_registration(record, key):
@@ -150,6 +171,37 @@ def _verify(key, record):
     return client
 
 
+def _agent(token, day, nic):
+    if (type(day) is not int or not 1 <= day <= 31
+            or not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.:-]{0,14}", nic)):
+        raise MonitorError("Invalid agent quota settings.")
+    return {
+        "endpoint": "https://" + HOST, "token": token,
+        "month_rotate": day, "include_nics": nic,
+        "disable_web_ssh": True, "disable_auto_update": True,
+    }
+
+
+def agent_payload(directory) -> bytes:
+    """Read only the verified per-node configuration for the agent's stdin."""
+    try:
+        directory = Path(directory)
+        if not directory.is_absolute() or not directory.is_dir():
+            raise MonitorError("An existing absolute node directory is required.")
+        with _private_directory(directory):
+            record = _load(directory / "registration.json")
+            agent = _load(directory / "agent.json")
+            if not _valid_registration(record) or record.get("pending"):
+                raise MonitorError("Missing or incomplete monitor registration.")
+            expected = _agent(record["token"], agent["month_rotate"], agent["include_nics"])
+            if (agent != expected or agent["disable_web_ssh"] is not True
+                    or agent["disable_auto_update"] is not True):
+                raise MonitorError("Agent configuration and registration differ.")
+            return _serialize(expected)
+    except (KeyError, TypeError, ValueError, OSError, RecursionError):
+        raise MonitorError("Cannot read private agent configuration.") from None
+
+
 def sync(state, directory, key, prefix="Ferry"):
     """Return UUID. Use a different private directory per VPS, never per name."""
     try:
@@ -174,11 +226,7 @@ def sync(state, directory, key, prefix="Ferry"):
             if (type(client.get("traffic_limit")) is not int
                     or any(client.get(k) != v for k, v in quota.items())):
                 raise MonitorError("Komari quota readback mismatch.")
-            _save(directory / "agent.json", {
-                "endpoint": "https://" + HOST, "token": record["token"],
-                "month_rotate": day, "include_nics": nic,
-                "disable_web_ssh": True, "disable_auto_update": True,
-            })
+            _save(directory / "agent.json", _agent(record["token"], day, nic))
             return record["uuid"]
     except (KeyError, TypeError, ValueError, OSError, http.client.HTTPException, RecursionError):
         raise MonitorError("Monitor state or communication error. Check and retry.") from None

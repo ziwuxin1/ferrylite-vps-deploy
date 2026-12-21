@@ -31,8 +31,11 @@ jobs:
           bash -n scripts/setup-vps-3in1.sh
           bash -n scripts/install-monitor-agent.sh
           bash -n scripts/install-controller.sh
+          bash -n scripts/deploy-here.sh
           sudo /usr/bin/python3 -B -m unittest discover -s tests
           sha256sum -c SHA256SUMS
+          python3 scripts/build-portable.py "$RUNNER_TEMP/FerryLite-Komari.pyz"
+          python3 -I "$RUNNER_TEMP/FerryLite-Komari.pyz" --help
           grep -Fq "local checksum=$(sha256sum scripts/setup-vps-3in1.sh | cut -d' ' -f1)" install.sh
           grep -Fq "quota_sha=$(sha256sum scripts/quota.py | cut -d' ' -f1)" scripts/setup-vps-3in1.sh
       - name: Test missing curl and systemd in a minimal Ubuntu container

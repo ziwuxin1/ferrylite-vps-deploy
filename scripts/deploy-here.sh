@@ -1,0 +1,129 @@
+#!/usr/bin/env bash
+# Run on the new VPS from a trusted FerryLite checkout.
+set +x +v +a
+set -euo pipefail
+umask 077
+ulimit -c 0
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+fail() { echo "FerryLite: $*" >&2; exit 1; }
+usage() {
+  echo 'bash scripts/deploy-here.sh [auto|IPv4 [PREFIX [LIMIT [DAY [up|sum]]]]]'
+  echo 'bash scripts/deploy-here.sh --sync-only [PREFIX]'
+}
+case ${1:-} in
+  --help|-h) usage; exit 0 ;;
+  --sync-only) (( $# <= 2 )) || { usage; exit 2; } ;;
+  -*) usage; exit 2 ;;
+  *) (( $# <= 5 )) || { usage; exit 2; } ;;
+esac
+[[ $EUID == 0 ]] || fail '请在新 VPS 上使用 root 运行。'
+source /etc/os-release
+[[ $ID == ubuntu && $(uname -m) == x86_64 ]] || fail '需要 Ubuntu x86_64。'
+cd -P -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
+sha256sum -c --strict --quiet SHA256SUMS || fail '请检查仓库是否完整。'
+exec 8>/run/ferrylite-deploy-here.lock
+flock -n 8 || fail '部署已在运行。'
+
+prefix=${2:-VPS}
+registration=/var/lib/ferrylite-registration
+credential=/run/credentials/ferrylite/komari-api-key
+[[ -t 0 || -e $credential ]] || fail '请用交互终端，或由系统提供临时 Komari 凭据。'
+units=$(systemctl list-unit-files --type=service --no-legend)
+units+=$'\n'"$(systemctl list-units --all --type=service --plain --no-legend)"
+if grep -Eiq '^[[:space:]]*(komari[^[:space:]]*|ferrylite-monitor)\.service' <<< "$units"; then
+  fail '已存在监控服务，停止注册。'
+fi
+for comm in /proc/[0-9]*/comm; do
+  if IFS= read -r process 2>/dev/null < "$comm"; then
+    case ${process,,} in komari*|ferrylite-monit*) fail '已存在监控进程。' ;; esac
+  fi
+done
+for item in /etc/ferrylite-monitor /var/lib/ferrylite-monitor /usr/local/bin/ferrylite-monitor /opt/komari; do
+  [[ ! -e $item && ! -L $item ]] || fail '已存在监控文件，请先核对现有节点。'
+done
+
+if [[ ${1:-auto} != --sync-only ]]; then
+  if [[ -e $registration || -L $registration || -e /etc/student-proxy || -e /root/student-proxy.yaml ]] ||
+     grep -Eq '^[[:space:]]*student-proxy\.service[[:space:]]' <<< "$units"; then
+    fail '检测到已有部署。如仅需重试监控注册，请使用 --sync-only。'
+  fi
+  limit=${3:-}
+  day=${4:-}
+  if [[ -t 0 && -z $limit ]]; then read -r -p '月流量额度（例如 500GB、1.5TB）: ' limit; fi
+  [[ -n $limit && $limit != 0 ]] || fail '监控同步需要非零额度。'
+  if [[ -t 0 && -z $day ]]; then read -r -p '每月重置日（1-31，服务器本地零点）: ' day; fi
+  [[ -n $day ]] || fail '请提供重置日。'
+  bash install.sh "${1:-auto}" "$prefix" "$limit" "$day" "${5:-up}"
+fi
+[[ -x /usr/local/sbin/ferry-quota && -f /etc/student-proxy/config.json ]] ||
+  fail '缺少已配置流量额度的 FerryLite 服务。'
+systemctl is-active --quiet ferrylite-quota.timer || fail '流量计量器未运行。'
+
+# The prompt runs in a pipeline subprocess. Never export its value or pass it
+# to a program as an argument. A systemd credential is opened in Python.
+read_key() {
+  if [[ ! -e $credential && ! -L $credential ]]; then
+    [[ -t 0 ]] || fail '需要交互终端。'
+    unset api_key
+    IFS= read -rs -p 'Komari API 密钥（不回显，仅用于本次同步）: ' api_key
+    echo >&2
+    builtin printf '%s\n' "$api_key"
+  fi
+}
+
+read_key | /usr/bin/python3 -IBS - sync --prefix "$prefix" 3<&0 <<'PY_HERE'
+import hashlib
+import io
+import json
+import os
+from pathlib import Path
+import re
+import stat
+import sys
+
+
+def read_secret(path):
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    with os.fdopen(fd, 'rb') as stream:
+        info = os.fstat(fd)
+        if (not stat.S_ISREG(info.st_mode) or info.st_uid != 0 or info.st_nlink != 1
+                or stat.S_IMODE(info.st_mode) not in (0o400, 0o600)):
+            raise ValueError
+        value = stream.read(4099)
+    if not re.fullmatch(rb'[!-~]{12,4096}(?:\r?\n)?', value):
+        raise ValueError
+    return io.StringIO(value.decode('ascii'))
+
+
+def bind(monitor, machine, installation):
+    if not re.fullmatch(rb'[0-9a-f]{32}', machine) or not re.fullmatch(rb'[0-9a-f]{48}', installation):
+        raise ValueError
+    identity = hashlib.sha256(machine + installation).hexdigest()
+    directory = monitor.DIRECTORY
+    with monitor._private_directory(directory):
+        marker = directory / 'identity.json'
+        if marker.exists():
+            if json.loads(marker.read_bytes()) != identity:
+                raise ValueError
+        elif (directory / 'registration.json').exists() or (directory / 'agent.json').exists():
+            raise ValueError
+        else:
+            monitor._save(marker, identity)
+
+
+if __name__ == '__main__':
+    sys.path.insert(0, str(Path.cwd() / 'scripts'))
+    import monitor
+    monitor.DIRECTORY = Path('/var/lib/ferrylite-registration')
+    credential = Path('/run/credentials/ferrylite/komari-api-key')
+    try:
+        bind(monitor, Path('/etc/machine-id').read_bytes().strip(),
+             (monitor.STATE.parent / 'installation-id').read_bytes().strip())
+        sys.stdin = read_secret(credential) if os.path.lexists(credential) else os.fdopen(3)
+        monitor.main()
+    except (ValueError, OSError, monitor.MonitorError):
+        sys.exit('请检查本机部署编号、注册记录和凭据权限，勿复制其他机器的注册文件。')
+PY_HERE
+
+bash scripts/install-monitor-agent.sh < "$registration/agent.json"
+echo '已核对 Komari 额度并启动本机探针。'

@@ -12,6 +12,7 @@ student-proxy*
 deployment-info.json
 *.log
 *.zip
+*.pyz
 *.tar.gz
 __pycache__/
 .DS_Store
