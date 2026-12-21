@@ -18,7 +18,13 @@ case ${1:-} in
 esac
 [[ $EUID == 0 ]] || fail '请在新 VPS 上使用 root 运行。'
 source /etc/os-release
-[[ $ID == ubuntu && $(uname -m) == x86_64 ]] || fail '需要 Ubuntu x86_64。'
+# Keep existing Ubuntu nodes eligible for sync. install.sh checks fresh installs.
+case "${ID:-}:${VERSION_ID:-}:$(uname -m)" in
+  debian:13:x86_64) ;;
+  ubuntu:24.04:x86_64|ubuntu:26.04:x86_64)
+    [[ ${1:-} == --sync-only || ${1:-} == --sync-optional ]] || fail '新装需要 Debian 13 x86_64。' ;;
+  *) fail '新装需要 Debian 13 x86_64。' ;;
+esac
 cd -P -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
 sha256sum -c --strict --quiet SHA256SUMS || fail '请检查仓库是否完整。'
 exec 8>/run/ferrylite-deploy-here.lock

@@ -5,7 +5,11 @@ umask 077
 fail() { echo "FerryLite monitor: $*" >&2; exit 1; }
 [[ $EUID == 0 ]] || fail 'Root required.'
 source /etc/os-release
-[[ $ID == ubuntu && $(uname -m) == x86_64 ]] || fail 'Ubuntu amd64 required.'
+# Keep existing Ubuntu nodes eligible for monitor retries.
+case "${ID:-}:${VERSION_ID:-}:$(uname -m)" in
+  ubuntu:*:x86_64|debian:13:x86_64) ;;
+  *) fail 'Ubuntu or Debian 13 on x86_64 required.' ;;
+esac
 exec 9>/run/ferrylite-monitor-install.lock
 flock -n 9 || fail 'Installation already in progress.'
 

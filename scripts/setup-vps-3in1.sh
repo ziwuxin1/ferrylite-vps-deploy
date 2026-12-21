@@ -7,8 +7,8 @@ trap 'echo "Setup stopped at line $LINENO. Send only the error message, not conf
 [[ $EUID -eq 0 ]] || { echo 'Run as root'; exit 1; }
 source /etc/os-release
 case "${ID:-}:${VERSION_ID:-}:$(uname -m)" in
-  ubuntu:24.04:x86_64|ubuntu:26.04:x86_64) ;;
-  *) echo 'This script requires Ubuntu 24.04 or 26.04 LTS on x86_64' >&2; exit 1 ;;
+  debian:13:x86_64) ;;
+  *) echo 'This script requires Debian 13 on x86_64' >&2; exit 1 ;;
 esac
 if [[ -e /etc/student-proxy/config.json || -e /root/student-proxy.yaml || -e /etc/systemd/system/student-proxy.service ]]; then
   echo 'Existing installation found; stopped to preserve its configuration.'
@@ -23,6 +23,10 @@ prepare_system() {
   command -v curl >/dev/null || missing+=(curl)
   [[ -s /etc/ssl/certs/ca-certificates.crt ]] || missing+=(ca-certificates)
   [[ -x /usr/bin/python3 ]] || missing+=(python3)
+  # Minimal images may omit the tools used for service users and monitor retries.
+  command -v useradd >/dev/null || missing+=(passwd)
+  command -v flock >/dev/null || missing+=(util-linux)
+  command -v cmp >/dev/null || missing+=(diffutils)
   if [[ ! -x /usr/lib/systemd/systemd ]] || ! command -v systemctl >/dev/null; then
     missing+=(systemd)
   fi
@@ -39,7 +43,7 @@ prepare_system() {
   if [[ ! -d /run/systemd/system || $(< /proc/1/comm) != systemd ]]; then
     echo 'systemd 未作为 PID 1 运行，尚未创建代理配置。' >&2
     if [[ -e /.dockerenv || -e /run/.containerenv ]] || systemd-detect-virt --container --quiet; then
-      echo '当前容器未启动 systemd。请使用以 systemd 启动的 Ubuntu VPS。' >&2
+      echo '当前容器未启动 systemd。请使用以 systemd 启动的 Debian 13 VPS。' >&2
     elif [[ /sbin/init -ef /usr/lib/systemd/systemd ]]; then
       echo '请确认 VPS 能以 systemd 启动，手动重启后重新执行原命令。脚本不会自动重启。' >&2
     else
@@ -55,7 +59,7 @@ prepare_system() {
 prepare_system
 
 # Usage: bash setup-vps-3in1.sh PUBLIC_IPV4 [NODE_NAME_PREFIX [LIMIT [DAY [up|sum]]]]
-# New Ubuntu 24.04 or 26.04 LTS x86_64 VPS only; no credentials are embedded.
+# Fresh x86_64 VPS running Debian 13.
 (( $# <= 5 )) || { echo 'Too many arguments' >&2; exit 2; }
 PROXY_SERVER_IP="${1:-}"
 PROXY_NODE_PREFIX="${2:-VPS}"
