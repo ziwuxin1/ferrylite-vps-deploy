@@ -1,5 +1,10 @@
 # 验证记录
 
+## 2026-12-20 · 每次新装获取 sing-box 最新稳定版
+
+- [Ubuntu 24.04 和 26.04 安装测试](https://github.com/ziwuxin1/ferrylite-vps-deploy/actions/runs/50716806776)均通过。两台虚拟机都查询了官方最新稳定版，下载并校验了 Linux amd64 发行包，完成服务启动、配置检查和重复安装保护测试。本次实际安装的版本为 `v1.14.10`，后续新装会重新查询版本。
+- [离线测试](tests/test_release.py)用两个版本号验证自动选择，并检查草稿、预发布、架构不匹配、重复文件、异常下载地址和无效摘要等情况。另在本地用模拟下载内容验证了校验失败时会在解压前停止。
+
 ## 2026-12-20 · 自动补装依赖
 
 [Ubuntu 24.04 和 26.04 双版本测试](https://github.com/ziwuxin1/ferrylite-vps-deploy/actions/runs/50658807771)均通过。
