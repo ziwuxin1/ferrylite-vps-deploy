@@ -54,8 +54,9 @@ prepare_system() {
 }
 prepare_system
 
-# Usage: bash setup-vps-3in1.sh PUBLIC_IPV4 [NODE_NAME_PREFIX]
+# Usage: bash setup-vps-3in1.sh PUBLIC_IPV4 [NODE_NAME_PREFIX [LIMIT [DAY [up|sum]]]]
 # New Ubuntu 24.04 or 26.04 LTS x86_64 VPS only; no credentials are embedded.
+(( $# <= 5 )) || { echo 'Too many arguments' >&2; exit 2; }
 PROXY_SERVER_IP="${1:-}"
 PROXY_NODE_PREFIX="${2:-VPS}"
 if [[ -z "$PROXY_SERVER_IP" ]]; then
@@ -76,10 +77,38 @@ if not name.strip() or len(name) > 48 or any(ord(c) < 32 or c == ',' for c in na
     raise SystemExit('Node name must be 1-48 characters with no commas or control characters.')
 CHECK_INPUT
 
+limit=${3:-}
+day=${4:-}
+mode=${5:-up}
+if [[ -z $limit && -t 0 ]]; then
+  read -r -p '每月流量额度（如 500GB、1.5TB，默认单位 GB，0 关闭限额）: ' limit
+  [[ -n $limit ]] || { echo '请填写额度，或明确输入 0。' >&2; exit 2; }
+fi
+# Preserve pre-quota non-interactive calls. Never infer unlimited from a bad date.
+limit=${limit:-0}
+if [[ $limit == 0 && $# -gt 3 ]]; then echo '不限流量时无需重置日。' >&2; exit 2; fi
+if [[ $limit != 0 && -z $day && -t 0 ]]; then
+  read -r -p "每月几号重置（1-31，服务器时区 $(date +%Z) 零点）: " day
+fi
+export FERRY_LIMIT="$limit"
+if [[ $limit != 0 ]]; then
+  [[ -n $day ]] || { echo '启用限额需要重置日。' >&2; exit 2; }
+  for path in /var/lib/ferrylite-quota /usr/local/sbin/ferry-quota /etc/systemd/system/ferrylite-{quota,usage,snapshot}.*; do
+    if [[ -e $path || -L $path ]]; then echo '检测到已有流量配置，已停止。' >&2; exit 1; fi
+  done
+  if getent passwd ferrylite-quota >/dev/null || getent group ferrylite-quota >/dev/null; then
+    echo '流量计量用户或组已存在，已停止。' >&2; exit 1
+  fi
+fi
+
 /usr/bin/python3 - <<'CHECK_PORTS'
-import socket
+import os, socket
 sockets=[]
 try:
+    if os.environ['FERRY_LIMIT'] != '0':
+        s = socket.socket()
+        sockets.append(s)
+        s.bind(('127.0.0.1', 39119))
     for port,kind in [(443,socket.SOCK_DGRAM),(24443,socket.SOCK_STREAM),(24443,socket.SOCK_DGRAM),(34443,socket.SOCK_STREAM)]:
         s=socket.socket(socket.AF_INET,kind)
         sockets.append(s)
@@ -92,9 +121,18 @@ CHECK_PORTS
 
 if (( ! apt_updated )); then apt-get update; fi
 DEBIAN_FRONTEND=noninteractive apt-get install -y --no-remove --no-install-recommends \
-  openssl python3-yaml tar gzip
+  openssl python3-yaml tar gzip iproute2
 TASK_TMP=$(mktemp -d /tmp/student-proxy.XXXXXXXX)
 trap 'rm -rf -- "$TASK_TMP"' EXIT
+
+if [[ $limit != 0 ]]; then
+  quota_revision=37d5d348b69664225e4a5d83b824833ef5e3c610
+  quota_sha=245bf946cb7a0b837e99d90ad3fa063afdba4228e38b2e4c965f30a162b03834
+  curl -qfsSL --proto '=https' --retry 3 --connect-timeout 15 --max-time 90 \
+    -o "$TASK_TMP/quota.py" "https://raw.githubusercontent.com/ziwuxin1/ferrylite-vps-deploy/$quota_revision/scripts/quota.py"
+  printf '%s  %s\n' "$quota_sha" "$TASK_TMP/quota.py" | sha256sum -c -
+  /usr/bin/python3 "$TASK_TMP/quota.py" validate "$limit" "$day" "$mode"
+fi
 
 # Resolve once so a new release during download cannot change the URL or checksum.
 echo '正在查询 sing-box 官方最新稳定版…'
@@ -249,6 +287,20 @@ client = {
     },
     'rules': rules
 }
+if os.environ.get('FERRY_LIMIT', '0') != '0':
+    token = secrets.token_hex(32)
+    (root / 'usage-token').write_text(token + '\n')
+    # Tunnel a read-only usage request over this machine's own Reality node.
+    # Keep all three static routes usable independently of the monitor.
+    client['proxy-providers'] = {
+        node_prefix + ' · 月流量': {
+            'type': 'http', 'url': 'http://127.0.0.1:39119/quota',
+            'proxy': nodes[0]['name'], 'interval': 300,
+            'header': {'Authorization': ['Bearer ' + token]},
+            'path': './proxy_providers/ferry-' + token[:12] + '.yaml',
+            'health-check': {'enable': False}
+        }
+    }
 output.write_text('# Shared private configuration. Keep this file private.\n' +
                   yaml.safe_dump(client, allow_unicode=True, sort_keys=False), encoding='utf-8')
 output.chmod(0o600)
@@ -290,6 +342,75 @@ UMask=0077
 WantedBy=multi-user.target
 SERVICE
 chmod 644 /etc/systemd/system/student-proxy.service
+if [[ $limit != 0 ]]; then
+  useradd --system --user-group --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin ferrylite-quota
+  install -d -m 2750 -g ferrylite-quota /var/lib/ferrylite-quota
+  openssl rand -hex 24 > /var/lib/ferrylite-quota/installation-id
+  install -m 0640 -g ferrylite-quota /etc/student-proxy/usage-token /var/lib/ferrylite-quota/usage-token
+  install -m 0755 "$TASK_TMP/quota.py" /usr/local/lib/student-proxy/quota.py
+  ln -s /usr/local/lib/student-proxy/quota.py /usr/local/sbin/ferry-quota
+  /usr/local/sbin/ferry-quota init "$limit" "$day" "$PROXY_SERVER_IP" "$mode"
+  install -d -m 0755 /etc/systemd/system/student-proxy.service.d
+  cat > /etc/systemd/system/student-proxy.service.d/50-quota.conf <<'GATE'
+[Unit]
+Requires=ferrylite-quota.timer ferrylite-snapshot.service
+After=ferrylite-snapshot.service
+[Service]
+SupplementaryGroups=ferrylite-quota
+ExecCondition=/usr/local/sbin/ferry-quota allow
+GATE
+  cat > /etc/systemd/system/ferrylite-snapshot.service <<'SNAPSHOT'
+[Unit]
+Description=Persist final FerryLite counters on shutdown
+After=network-online.target
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/ferry-quota save
+ExecStop=/usr/local/sbin/ferry-quota save
+[Install]
+WantedBy=multi-user.target
+SNAPSHOT
+  cat > /etc/systemd/system/ferrylite-quota.service <<'METER'
+[Unit]
+Description=Check FerryLite monthly usage
+After=network-online.target
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/ferry-quota tick
+UMask=0027
+METER
+  cat > /etc/systemd/system/ferrylite-quota.timer <<'TIMER'
+[Unit]
+Description=Meter FerryLite traffic every five seconds
+[Timer]
+OnActiveSec=5s
+OnUnitActiveSec=5s
+AccuracySec=250ms
+[Install]
+WantedBy=timers.target
+TIMER
+  cat > /etc/systemd/system/ferrylite-usage.service <<'USAGE'
+[Unit]
+Description=Private FerryLite traffic card
+After=network.target
+[Service]
+User=ferrylite-quota
+Group=ferrylite-quota
+ExecStart=/usr/local/sbin/ferry-quota serve
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+RestrictAddressFamilies=AF_INET
+[Install]
+WantedBy=multi-user.target
+USAGE
+  chmod 0644 /etc/systemd/system/student-proxy.service.d/50-quota.conf \
+    /etc/systemd/system/ferrylite-{snapshot,quota,usage}.service /etc/systemd/system/ferrylite-quota.timer
+fi
 if command -v ufw >/dev/null && ufw status | grep -q '^Status: active'; then
   ufw allow 443/udp
   ufw allow 24443/tcp
@@ -297,9 +418,17 @@ if command -v ufw >/dev/null && ufw status | grep -q '^Status: active'; then
   ufw allow 34443/tcp
 fi
 systemctl daemon-reload
+if [[ $limit != 0 ]]; then
+  systemctl enable --now ferrylite-snapshot.service ferrylite-quota.timer ferrylite-usage.service
+  /usr/local/sbin/ferry-quota status
+fi
 systemctl enable --now student-proxy
 sleep 2
 systemctl is-active --quiet student-proxy
+if [[ $limit != 0 ]]; then
+  systemctl is-active --quiet ferrylite-usage.service
+  systemctl is-active --quiet ferrylite-quota.timer
+fi
 echo 'INSTALLATION COMPLETE. Download /root/student-proxy.yaml through MobaXterm SFTP.'
 echo 'Import this shared YAML in a Mihomo client; enable TUN and Rule mode.'
 echo 'New profiles default to VLESS Reality + XUDP. HY2 and SS2022 remain available.'
