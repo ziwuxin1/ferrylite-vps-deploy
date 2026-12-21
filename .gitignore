@@ -1,6 +1,7 @@
 # Never commit generated credentials or machine-local state.
 *.yaml
 *.yml
+!.github/workflows/debian.yml
 *.pem
 *.key
 *.p12

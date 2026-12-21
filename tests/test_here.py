@@ -69,7 +69,7 @@ class HereTests(unittest.TestCase):
         scripts.mkdir()
         (root / 'install.sh').write_text('mkdir -p etc/student-proxy; touch etc/student-proxy/config.json; echo "$@" >>calls\n')
         (scripts / 'install-monitor-agent.sh').write_text('grep -qx "agent-only" && echo agent >>calls\n')
-        script = SOURCE.replace('[[ $EUID == 0 ]]', 'true').replace('source /etc/os-release', 'ID=ubuntu')
+        script = SOURCE.replace('[[ $EUID == 0 ]]', 'true').replace('$(uname -m)', 'x86_64')
         script = script.replace('sha256sum -c --strict --quiet SHA256SUMS', 'true')
         for prefix in ('/run/', '/var/lib/', '/etc/', '/proc/', '/root/', '/usr/local/', '/opt/'):
             script = script.replace(prefix, str(root) + prefix)
@@ -87,12 +87,13 @@ Path('var/lib/ferrylite-registration/agent.json').write_text('agent-only')
 if False:""")
         runner = scripts / 'deploy-here.sh'
         runner.write_text(script, encoding='utf-8')
-        for name in ('run', 'usr/local/sbin', 'var/lib'):
+        for name in ('etc', 'run', 'usr/local/sbin', 'var/lib'):
             (root / name).mkdir(parents=True)
         quota = root / 'usr/local/sbin/ferry-quota'
         quota.touch()
         quota.chmod(0o700)
-        def run(*args, unit='', host=b'monitor.example.invalid'):
+        def run(*args, unit='', host=b'monitor.example.invalid', os_id='debian', version='13'):
+            (root / 'etc/os-release').write_text(f'ID={os_id}\nVERSION_ID="{version}"\n')
             done = subprocess.run(['bash', '-x', str(runner), *args], cwd=root, timeout=10,
                                   env={'FIXTURE': unit}, input=host + b'\n' + SECRET + b'\n', capture_output=True)
             self.assertNotIn(SECRET, done.stdout + done.stderr)
@@ -102,11 +103,18 @@ if False:""")
         self.assertEqual(run('--sync-optional', 'HK-VPS', host=b''), 0)
         self.assertNotEqual(run(*args, unit='komari-agent.service enabled'), 0)
         self.assertNotEqual(run('auto', 'HK-VPS', '0', '15'), 0)
+        for release in ('24.04', '26.04'):
+            self.assertNotEqual(run(*args, os_id='ubuntu', version=release), 0)
         self.assertFalse((root / 'calls').exists())
         self.assertEqual(run(*args), 0)
         self.assertNotEqual(run(*args), 0)
         self.assertEqual(run('--sync-only', 'HK-VPS'), 0)
         self.assertEqual((root / 'calls').read_text().splitlines(), ['--local-only auto HK-VPS 2TB 15 sum', 'agent', 'agent'])
+        for release in ('24.04', '26.04'):
+            self.assertEqual(run('--sync-only', 'HK-VPS', os_id='ubuntu', version=release), 0)
+        self.assertNotEqual(run('--sync-only', 'HK-VPS', os_id='ubuntu', version='22.04'), 0)
+        self.assertEqual((root / 'calls').read_text().splitlines(),
+                         ['--local-only auto HK-VPS 2TB 15 sum'] + ['agent'] * 4)
 
 
 if __name__ == '__main__':

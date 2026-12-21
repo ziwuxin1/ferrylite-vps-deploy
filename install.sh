@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
-# FerryLite bootstrap. Run as root on a new Ubuntu VPS.
+# FerryLite bootstrap for Debian 13. Existing Ubuntu nodes can still retry sync.
 set -euo pipefail
 umask 077
 
 usage() {
   echo 'bash install.sh [--local-only] [auto|公网IPv4] [节点名称前缀 [月额度 [重置日 [up|sum]]]]'
   echo 'bash install.sh --sync-only [节点名称前缀]'
+  echo 'bash install.sh --net-only    Debian 13 单独安装 ferry-net，不改网络参数'
   echo '启用限额后可接入 Komari。--local-only 跳过监控，--sync-only 仅补同步。'
   echo '示例  bash install.sh auto HK-VPS 1.5TB 15'
 }
@@ -14,6 +15,43 @@ fail() {
   echo "FerryLite: $*" >&2
   exit 1
 }
+
+# The helper is independent of the proxy and quota. Only explicit subcommands
+# of ferry-net can change sysctls. Never run a downloaded tuning script here.
+install_net() (
+  local net_revision=7dea6c2599eff70cf43dd284f5d667cdcb44a91a
+  local net_sha=89792837d9205bf0e482e58080c57bbccd1959b6b267c79c39d8ed720ac98f77
+  local dest=/usr/local/sbin/ferry-net tmp
+  local url="https://raw.githubusercontent.com/ziwuxin1/ferrylite-vps-deploy/$net_revision/scripts/ferry-net.sh"
+  local -a missing=()
+  if [[ -e $dest || -L $dest ]]; then
+    [[ -f $dest && ! -L $dest && -x $dest ]] &&
+      printf '%s  %s\n' "$net_sha" "$dest" | sha256sum --check --status - ||
+      fail '已有其他版本或同名文件，请先核对 /usr/local/sbin/ferry-net，未覆盖。'
+  fi
+  command -v curl >/dev/null || missing+=(curl)
+  [[ -s /etc/ssl/certs/ca-certificates.crt ]] || missing+=(ca-certificates)
+  command -v sysctl >/dev/null || missing+=(procps)
+  command -v modprobe >/dev/null || missing+=(kmod)
+  command -v flock >/dev/null || missing+=(util-linux)
+  command -v cmp >/dev/null || missing+=(diffutils)
+  command -v tc >/dev/null || missing+=(iproute2)
+  if (( ${#missing[@]} )); then
+    apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-remove \
+      --no-install-recommends "${missing[@]}" || fail '无法安装网络工具依赖。'
+  fi
+  if [[ ! -e $dest ]]; then
+    mkdir -p -m 0755 /usr/local/sbin || fail '无法创建工具目录。'
+    tmp=$(mktemp /usr/local/sbin/.ferry-net.XXXXXXXX) || fail '无法创建临时文件。'
+    trap 'rm -f -- "$tmp"' EXIT
+    curl -qfsSL --proto '=https' --retry 3 --connect-timeout 15 --max-time 60 -o "$tmp" "$url" ||
+      fail '网络工具下载失败。'
+    printf '%s  %s\n' "$net_sha" "$tmp" | sha256sum --check --status - ||
+      fail '网络工具 SHA-256 校验失败。'
+    chmod 0755 "$tmp" && ln -T -- "$tmp" "$dest" || fail '无法安全安装网络工具。'
+  fi
+  echo '网络工具已就绪。运行 ferry-net check 查看现状，ferry-net plan --mode both 预览建议。未自动调参。'
+)
 
 # Never guess a NAT gateway or send the client address to an IP lookup API.
 local_addresses() {
@@ -67,10 +105,10 @@ sync_komari() (
     fail '请在交互终端补同步，或由系统提供临时 Komari 凭据。'
   fi
 
-  local monitor_revision=335599e7d39cc5263721563a234b99dfeeba3a54
-  local deploy_here_sha=56cf829ec5c2bbebbd27ce26734193c704b2d68685a0b4d901616a44501dffb3
+  local monitor_revision=7dea6c2599eff70cf43dd284f5d667cdcb44a91a
+  local deploy_here_sha=4b3c5b7b456d05d5694b4ed8c667fecebfde597ebe4c01c763e3f6b285cca377
   local monitor_sha=c8eef82462a3e80f6d7c0f05b6a726e749223a18246600f1a4c4cf160d496442
-  local agent_sha=659ae94d4bd23ee1b89723816fb2c36ec78c101992aeb3947d2faadd0a59bf65
+  local agent_sha=90e4ff83f5353e23f3179c5a32d565ddd73989013790ccc42c1046cbacba27c0
   local base="https://raw.githubusercontent.com/ziwuxin1/ferrylite-vps-deploy/$monitor_revision"
   local tmp file
   tmp=$(mktemp -d /tmp/ferrylite-monitor.XXXXXXXXXX)
@@ -95,6 +133,7 @@ main() {
   case "${1:-}" in
     -h|--help) usage; return 0 ;;
     --local-only) action=local; shift ;;
+    --net-only) action=net; (( $# == 1 )) || { usage >&2; exit 2; } ;;
     --sync-only) action=sync; (( $# <= 2 )) || { usage >&2; exit 2; } ;;
     -*) usage >&2; exit 2 ;;
   esac
@@ -102,9 +141,15 @@ main() {
   (( EUID == 0 )) || fail '请用 root 登录新 VPS 后执行。'
   source /etc/os-release
   case "${ID:-}:${VERSION_ID:-}:$(uname -m)" in
-    ubuntu:24.04:x86_64|ubuntu:26.04:x86_64) ;;
-    *) fail '仅支持 Ubuntu 24.04 / 26.04 LTS x86_64。' ;;
+    debian:13:x86_64) ;;
+    ubuntu:24.04:x86_64|ubuntu:26.04:x86_64)
+      [[ $action == sync ]] || fail '新装和网络工具需要 Debian 13 x86_64。原 Ubuntu 节点可用 --sync-only。' ;;
+    *) fail '新装需要 Debian 13 x86_64。' ;;
   esac
+  if [[ $action == net ]]; then
+    install_net
+    return
+  fi
   if [[ $action == sync ]]; then
     sync_komari "${2:-VPS}" --sync-only
     return
@@ -139,8 +184,8 @@ main() {
   [[ -n "$address" && "$(public_ipv4 "$address")" == "$address" ]] || fail '请输入有效的公网 IPv4。'
 
   # Pin the audited installer independently of the branch used to get this launcher.
-  local revision=711b49954087b613d97218cd5eb4dfb4407d7274
-  local checksum=3d822e3469f90a59b0a516294d8c9ce847a1f16b9ff7125077db783fe4ea85e6
+  local revision=7dea6c2599eff70cf43dd284f5d667cdcb44a91a
+  local checksum=d853ca695e20f6486379b9b49678cdda8d13e5227438e523a4362d9da1e4fa6b
   local url="https://raw.githubusercontent.com/ziwuxin1/ferrylite-vps-deploy/$revision/scripts/setup-vps-3in1.sh"
   installer=$(mktemp /tmp/ferrylite.XXXXXXXXXX)
   trap 'rm -f -- "$installer"' EXIT
@@ -157,6 +202,7 @@ main() {
   bash "$installer" "$address" "$prefix" "${@:3}"
   echo '部署完成。请通过 SFTP 下载 /root/student-proxy.yaml，勿公开分享。'
   echo '默认 VLESS Reality + Vision + XUDP，另有 HY2 和 SS2022。'
+  install_net || echo '代理安装已完成。网络工具未就绪，可用 --net-only 单独重试。' >&2
   if [[ $action == auto ]]; then
     sync_komari "$prefix" --sync-optional
   fi

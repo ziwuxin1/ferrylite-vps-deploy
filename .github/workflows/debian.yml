@@ -1,0 +1,64 @@
+name: Debian 13 installer
+on:
+  push:
+    paths:
+      - install.sh
+      - scripts/**
+      - tests/**
+      - README.md
+      - docs/deploy.md
+      - docs/regions/*.md
+      - SHA256SUMS
+      - .github/workflows/debian.yml
+permissions:
+  contents: read
+
+jobs:
+  debian-bootstrap:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Test Debian 13 minimal bootstrap and read-only network planning
+        run: bash tests/bootstrap.sh
+
+  checks:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Check the installer and checksum
+        run: |
+          bash -n install.sh
+          bash -n scripts/setup-vps-3in1.sh
+          bash -n scripts/install-monitor-agent.sh
+          bash -n scripts/install-controller.sh
+          bash -n scripts/deploy-here.sh
+          bash -n scripts/ferry-net.sh
+          bash -n tests/bootstrap.sh
+          bash -n tests/debian-vm.sh
+          bash -n tests/debian-guest.sh
+          sudo /usr/bin/python3 -B -m unittest discover -s tests
+          sha256sum -c SHA256SUMS
+          python3 scripts/build-portable.py "$RUNNER_TEMP/FerryLite-Komari.pyz"
+          python3 -I "$RUNNER_TEMP/FerryLite-Komari.pyz" --help
+          grep -Fq "local checksum=$(sha256sum scripts/setup-vps-3in1.sh | cut -d' ' -f1)" install.sh
+          grep -Fq "local deploy_here_sha=$(sha256sum scripts/deploy-here.sh | cut -d' ' -f1)" install.sh
+          grep -Fq "local monitor_sha=$(sha256sum scripts/monitor.py | cut -d' ' -f1)" install.sh
+          grep -Fq "local agent_sha=$(sha256sum scripts/install-monitor-agent.sh | cut -d' ' -f1)" install.sh
+          grep -Fq "local net_sha=$(sha256sum scripts/ferry-net.sh | cut -d' ' -f1)" install.sh
+          grep -Fq "quota_sha=$(sha256sum scripts/quota.py | cut -d' ' -f1)" scripts/setup-vps-3in1.sh
+
+  debian-vm:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Test the full installation in a Debian 13 VM
+        run: bash tests/debian-vm.sh
