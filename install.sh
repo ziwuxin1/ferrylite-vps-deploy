@@ -9,6 +9,8 @@ usage() {
   echo 'bash install.sh --net-only    Debian 13 单独安装 ferry-net，不改网络参数'
   echo '启用限额后可接入 Komari。--local-only 跳过监控，--sync-only 仅补同步。'
   echo '示例  bash install.sh auto HK-VPS 1.5TB 15'
+  echo '重装示例  FERRY_USED=18.5GB FERRY_QUOTA_TZ=UTC bash install.sh auto MyNode 1.5TB 15 up'
+  echo 'FERRY_HORIZON=0 可跳过公开 Horizon 卡片和主题设置同步。'
 }
 
 fail() {
@@ -90,7 +92,8 @@ sync_komari() (
     [[ $mode == --sync-optional ]] && return 0
     fail '未找到已启用月流量额度的部署，无法补同步。'
   fi
-  if [[ -e /etc/ferrylite-monitor || -e /opt/komari ]]; then
+  if [[ -e /opt/komari || ( -e /etc/ferrylite-monitor && ( $mode != --sync-only ||
+        ! -f /var/lib/ferrylite-registration/identity.json || ! -f /etc/ferrylite-monitor/agent.json ) ) ]]; then
     [[ $mode == --sync-optional ]] || fail '已有监控文件，请先核对现有探针。'
     echo '检测到现有监控文件，已跳过接入，不会覆盖原探针。'
     return 0
@@ -105,10 +108,12 @@ sync_komari() (
     fail '请在交互终端补同步，或由系统提供临时 Komari 凭据。'
   fi
 
-  local monitor_revision=7dea6c2599eff70cf43dd284f5d667cdcb44a91a
-  local deploy_here_sha=4b3c5b7b456d05d5694b4ed8c667fecebfde597ebe4c01c763e3f6b285cca377
-  local monitor_sha=c8eef82462a3e80f6d7c0f05b6a726e749223a18246600f1a4c4cf160d496442
-  local agent_sha=90e4ff83f5353e23f3179c5a32d565ddd73989013790ccc42c1046cbacba27c0
+  local monitor_revision=db978745a48aabfd406cc94f69a85dc5d0c0e018
+  local deploy_here_sha=e8b69f410589263c93c55ecd76b8e56caa17875a5ef160f2790eb74bc40db49f
+  local monitor_sha=354dc6ba79620f3f595ec60c20f4e764e76569788860f4ae134d4cad5aad375e
+  local agent_sha=05bc85a70ddac8353a9c9f2154c9da74eea74b6ff502348f19e41dd73464354e
+  local horizon_sha=32bd8b39ff6d6176ab9912a3d7bf7d1ea161f07d69da58a0518859c9e06ab679
+  local meter_sha=cffc50106f9fa7b4da87f3ec196f4baa84d74b1e3d07f42cea75142d345daee8
   local base="https://raw.githubusercontent.com/ziwuxin1/ferrylite-vps-deploy/$monitor_revision"
   local tmp file
   tmp=$(mktemp -d /tmp/ferrylite-monitor.XXXXXXXXXX)
@@ -116,14 +121,18 @@ sync_komari() (
   cd -- "$tmp"
   mkdir scripts
   printf '%s  %s\n' "$deploy_here_sha" scripts/deploy-here.sh \
-    "$monitor_sha" scripts/monitor.py "$agent_sha" scripts/install-monitor-agent.sh >SHA256SUMS
+    "$monitor_sha" scripts/monitor.py "$agent_sha" scripts/install-monitor-agent.sh \
+    "$horizon_sha" scripts/horizon.py "$meter_sha" scripts/horizon-meter.html >SHA256SUMS
   echo '正在下载并校验 Komari 接入工具…'
-  for file in scripts/deploy-here.sh scripts/monitor.py scripts/install-monitor-agent.sh; do
+  for file in scripts/deploy-here.sh scripts/monitor.py scripts/install-monitor-agent.sh scripts/horizon.py scripts/horizon-meter.html; do
     curl -qfsSL --proto '=https' --retry 3 --retry-connrefused --connect-timeout 15 --max-time 90 \
       -o "$file" "$base/$file" || fail '监控工具下载失败，原代理和限额保持不变。'
   done
   sha256sum -c --strict --quiet SHA256SUMS || fail '监控工具的 SHA-256 校验失败，已停止。'
   echo '仅在信任这台 VPS 时输入管理密钥。接入后探针会将本机信息上报至指定的 Komari。' >&2
+  if [[ ${FERRY_HORIZON:-1} != 0 ]]; then
+    echo '公开 Horizon 站点将同步本节点计费设置并添加流量卡片。FERRY_HORIZON=0 可关闭。' >&2
+  fi
   bash scripts/deploy-here.sh "$mode" "$prefix" ||
     fail '监控接入未完成，代理和限额保持不变。核对错误后可用 --sync-only 补同步。'
 )
@@ -184,8 +193,8 @@ main() {
   [[ -n "$address" && "$(public_ipv4 "$address")" == "$address" ]] || fail '请输入有效的公网 IPv4。'
 
   # Pin the audited installer independently of the branch used to get this launcher.
-  local revision=c079720e11cc580887f9a06360e36d13d463927a
-  local checksum=5c93057472cdb13d04a5a4cb860e0a3eda06c447a4472daef60ac7502ef90175
+  local revision=db978745a48aabfd406cc94f69a85dc5d0c0e018
+  local checksum=bc7444ed2eb37208060eb27cd631d047e99d61dc560c990f4ac5835510aec1bb
   local url="https://raw.githubusercontent.com/ziwuxin1/ferrylite-vps-deploy/$revision/scripts/setup-vps-3in1.sh"
   installer=$(mktemp /tmp/ferrylite.XXXXXXXXXX)
   trap 'rm -f -- "$installer"' EXIT
