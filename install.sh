@@ -44,7 +44,7 @@ install_net() (
     mkdir -p -m 0755 /usr/local/sbin || fail '无法创建工具目录。'
     tmp=$(mktemp /usr/local/sbin/.ferry-net.XXXXXXXX) || fail '无法创建临时文件。'
     trap 'rm -f -- "$tmp"' EXIT
-    curl -qfsSL --proto '=https' --retry 3 --connect-timeout 15 --max-time 60 -o "$tmp" "$url" ||
+    curl -qfsSL --proto '=https' --retry 3 --retry-connrefused --connect-timeout 15 --max-time 60 -o "$tmp" "$url" ||
       fail '网络工具下载失败。'
     printf '%s  %s\n' "$net_sha" "$tmp" | sha256sum --check --status - ||
       fail '网络工具 SHA-256 校验失败。'
@@ -119,7 +119,7 @@ sync_komari() (
     "$monitor_sha" scripts/monitor.py "$agent_sha" scripts/install-monitor-agent.sh >SHA256SUMS
   echo '正在下载并校验 Komari 接入工具…'
   for file in scripts/deploy-here.sh scripts/monitor.py scripts/install-monitor-agent.sh; do
-    curl -qfsSL --proto '=https' --retry 3 --connect-timeout 15 --max-time 90 \
+    curl -qfsSL --proto '=https' --retry 3 --retry-connrefused --connect-timeout 15 --max-time 90 \
       -o "$file" "$base/$file" || fail '监控工具下载失败，原代理和限额保持不变。'
   done
   sha256sum -c --strict --quiet SHA256SUMS || fail '监控工具的 SHA-256 校验失败，已停止。'
@@ -184,13 +184,13 @@ main() {
   [[ -n "$address" && "$(public_ipv4 "$address")" == "$address" ]] || fail '请输入有效的公网 IPv4。'
 
   # Pin the audited installer independently of the branch used to get this launcher.
-  local revision=7dea6c2599eff70cf43dd284f5d667cdcb44a91a
-  local checksum=d853ca695e20f6486379b9b49678cdda8d13e5227438e523a4362d9da1e4fa6b
+  local revision=c079720e11cc580887f9a06360e36d13d463927a
+  local checksum=5c93057472cdb13d04a5a4cb860e0a3eda06c447a4472daef60ac7502ef90175
   local url="https://raw.githubusercontent.com/ziwuxin1/ferrylite-vps-deploy/$revision/scripts/setup-vps-3in1.sh"
   installer=$(mktemp /tmp/ferrylite.XXXXXXXXXX)
   trap 'rm -f -- "$installer"' EXIT
   echo '正在下载并校验三协议安装脚本…'
-  curl -qfsSL --proto '=https' --retry 3 --connect-timeout 15 --max-time 90 -o "$installer" "$url" ||
+  curl -qfsSL --proto '=https' --retry 3 --retry-connrefused --connect-timeout 15 --max-time 90 -o "$installer" "$url" ||
     fail '下载失败，请检查 GitHub 连接。'
   printf '%s  %s\n' "$checksum" "$installer" | sha256sum -c - ||
     fail '安装脚本的 SHA-256 校验失败，已停止。'

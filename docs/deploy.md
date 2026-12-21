@@ -4,11 +4,13 @@
 
 ## 安装前
 
-选择全新 Ubuntu 24.04 LTS 或 26.04 LTS 的 x86_64 VPS，确认有 root 权限、独立公网 IPv4，能访问 Ubuntu 软件源和 GitHub。IPv6-only、ARM 和共享公网 IP 的机器不适用。无需购买域名。
+选择全新的 Debian 13 系统，架构为 x86_64，确认有 root 权限、独立公网 IPv4，能访问系统软件源和 GitHub。IPv6-only、ARM 和共享公网 IP 的机器不适用。无需购买域名。
 
 如果已有旧版 Reality 节点，按[维护说明](maintenance.md#已有节点启用-xudp)更新客户端即可。
 
 安装器遇到不兼容系统、端口占用或现有安装会停止，保留已有配置。下面两种入口任选一种。
+
+一键入口还会安装 [ferry-net](network.md)，默认保留现有网络参数。单独上传三协议脚本时不会附带这个工具，之后可以用 `--net-only` 补装。
 
 ## 在 Windows 上双击部署
 
@@ -98,7 +100,7 @@ bash /root/setup-vps-3in1.sh '你的公网IPv4' 'HK-VPS'
 
 XUDP 把应用的 UDP 数据报封装在 VLESS 连接中。入站只需 TCP 34443，VPS 的出站策略需允许对应的 UDP 目标。
 
-若 Ubuntu UFW 已启用，脚本会增加上述放行规则；不会自动启用 UFW，不会修改商家控制台安全组或其他防火墙。SSH 端口保持原设置。
+若 UFW 已启用，脚本会增加上述放行规则；不会自动启用 UFW，不会修改商家控制台安全组或其他防火墙。SSH 端口保持原设置。
 
 ## 安装完成后
 

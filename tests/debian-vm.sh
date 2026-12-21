@@ -11,7 +11,7 @@ cd "$vm"
 image=debian-13-genericcloud-amd64.qcow2
 base=https://cloud.debian.org/images/cloud/trixie/latest
 for file in SHA512SUMS "$image"; do
-  curl -qfsSL --proto '=https' --retry 3 --max-time 200 "$base/$file" -o "$file"
+  curl -qfsSL --proto '=https' --retry 3 --retry-connrefused --max-time 200 "$base/$file" -o "$file"
 done
 awk -v name="$image" '$2 == name {print}' SHA512SUMS | sha512sum -c -
 qemu-img resize "$image" 6G

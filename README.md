@@ -1,6 +1,6 @@
 # FerryLite · VPS 三协议部署手册
 
-部署全新 **Ubuntu 24.04 或 26.04 LTS（x86_64）** VPS，需要独立公网 IPv4 和 root 登录权限。以下两种方式任选一种。
+部署全新 **Debian 13（x86_64）** VPS，需要独立公网 IPv4 和 root 登录权限。以下两种方式任选一种。
 
 ## Windows 一键部署（推荐）
 
@@ -29,6 +29,12 @@
 3. 新配置默认选用 **VLESS Reality + Vision + XUDP**，也可切换到 HY2 或 SS2022。已有 Nikki 配置时按[合并说明](docs/deploy.md#保留原来的机场和其他-vps)添加节点，避免覆盖原来的分流。
 
 已有旧版 Reality 节点可[只更新客户端](docs/maintenance.md#已有节点启用-xudp)。需要指定 IP、手动上传或想先检查脚本时，见[通用安装说明](docs/deploy.md)。
+
+## 网络调优（可选）
+
+一键部署会安装 `ferry-net`，保留系统原有网络参数。地区和商家不影响命令。先在 VPS 运行 `ferry-net check` 查看现状，再用 `ferry-net plan --mode both` 预览 TCP 和 HY2 建议。试用后可以保存或撤销。详见[网络调优与回滚](docs/network.md)。
+
+新装统一使用 Debian 13。已部署的 Ubuntu 24.04 和 26.04 LTS 节点可继续补同步监控，无需为此重装。
 
 ## 每月流量额度
 

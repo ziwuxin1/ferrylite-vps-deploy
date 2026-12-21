@@ -6,7 +6,7 @@
 
 ## 1. 买好服务器
 
-- 系统：**Ubuntu 24.04 LTS 或 26.04 LTS**。
+- 系统：**Debian 13**。
 - 架构：**x86_64 / AMD64**；这份脚本不支持 ARM。
 - 有独立公网 IPv4、root SSH 权限；使用全新服务器。
 - 商家安全组放行：**UDP 443、TCP/UDP 24443、TCP 34443**。保留原来的 SSH 端口。
@@ -23,7 +23,7 @@
 
 ## 3. 确认安装结果
 
-等出现 `INSTALLATION COMPLETE` 后，安装才完成。安装会下载依赖及 sing-box，需要 VPS 能访问 Ubuntu 软件源和 GitHub。
+等出现 `INSTALLATION COMPLETE` 后，安装才完成。安装会下载依赖及 sing-box，需要 VPS 能访问系统软件源和 GitHub。
 
 ## 4. 下载、导入
 

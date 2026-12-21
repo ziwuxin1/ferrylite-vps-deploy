@@ -8,14 +8,14 @@
 
 ## 是不是买什么 VPS 都能用？
 
-支持 Ubuntu 24.04 LTS 和 26.04 LTS 的 x86_64 VPS，需要 root 权限、独立公网 IPv4 和以 systemd 启动的能力。缺少 curl、CA 证书或 systemd 时会自动安装。网络还必须允许这些服务的入站连接。
+支持安装 Debian 13 的 x86_64 VPS，需要 root 权限、独立公网 IPv4 和以 systemd 启动的能力。缺少 curl、CA 证书或 systemd 时会自动安装。网络还必须允许这些服务的入站连接。
 
 ## 为什么已安装 systemd 仍然不能部署？
 
 安装软件包后，当前运行的启动程序不会自动切换。用 `cat /proc/1/comm` 查看 PID 1，应显示 `systemd`。再用 `systemctl show --property=Version --value` 确认系统管理器能响应。
 
 - 全新 VPS 缺少 `/sbin/init` 时，安装器会尝试补装 `systemd-sysv`，保留已有的启动程序。若提示重启，请确认 VPS 已配置为使用 systemd，再手动重启并重新执行部署命令。
-- 普通 Docker 容器重启后仍会运行原来的入口进程。请改用以 systemd 启动的 Ubuntu VPS。
+- 普通 Docker 容器重启后仍会运行原来的入口进程。请改用以 systemd 启动的 Debian 13 VPS。
 - 如果 APT 提示包冲突或需要移除其他软件包，安装器会停止。请检查系统镜像和软件源，避免强制删除启动组件。
 
 ## 三协议会自动切换吗？
