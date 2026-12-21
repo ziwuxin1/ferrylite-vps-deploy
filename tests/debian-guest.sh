@@ -5,7 +5,7 @@ set -euo pipefail
 [[ $(cat /var/lib/cloud/data/instance-id) == ferry-test ]] || exit 2
 source /etc/os-release
 [[ $ID:$VERSION_ID == debian:13 && $(cat /proc/1/comm) == systemd ]] || exit 2
-export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+export PATH=/usr/local/sbin:/usr/sbin:/usr/bin:/sbin:/bin
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -qq
 apt-get install -y --no-remove --no-install-recommends curl ca-certificates python3 iproute2 procps kmod diffutils >/dev/null

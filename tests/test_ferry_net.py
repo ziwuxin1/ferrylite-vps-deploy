@@ -25,7 +25,7 @@ sysctl() {
     if [[ $# == 2 && $1 == -n && -f kernel/$2 ]]; then
         [[ $2 != "${FAIL_READ:-}" ]] || return 1
         printf '%s\n' "$(<"kernel/$2")"
-        return
+        return 0
     fi
     [[ $# == 3 && $1 == -q && $2 == -w && $3 == *=* ]] || return 88
     local key=${3%%=*} value=${3#*=}
@@ -33,6 +33,7 @@ sysctl() {
     printf '%s\n' "$3" >> writes
     [[ $3 != "${FAIL_WRITE:-}" ]] || return 1
     if [[ $key != "${IGNORE_WRITE:-}" ]]; then printf '%s\n' "$value" > "kernel/$key"; fi
+    if [[ $3 == "${INTERRUPT_AT:-}" ]]; then kill -TERM "$$"; fi
 }
 modprobe() {
     printf '%s\n' "$1" >> modules
@@ -216,9 +217,15 @@ class FerryNetTests(unittest.TestCase):
         self.assertEqual(self.log(), [f'{CC}=bbr'])
 
     def test_write_readback_mismatch_unwinds_previous_writes(self):
-        self.call('apply', '--mode', 'both', ok=False, IGNORE_WRITE=CORE_W)
+        output = self.call('apply', '--mode', 'both', ok=False, IGNORE_WRITE=CORE_W)
         self.assertIn(f'{CORE_W}=16777216', self.log())
-        self.assertEqual(self.values(), BASE)
+        self.assertEqual(self.values(), BASE, output)
+        self.assertFalse(self.active.exists())
+
+    def test_interrupted_transaction_restores_partial_write(self):
+        output = self.call('apply', '--mode', 'both', ok=False, INTERRUPT_AT=f'{CORE_R}=16777216')
+        self.assertIn(f'{CORE_R}=16777216', self.log())
+        self.assertEqual(self.values(), BASE, output)
         self.assertFalse(self.active.exists())
 
     def test_failed_unwind_preserves_recoverable_snapshot(self):

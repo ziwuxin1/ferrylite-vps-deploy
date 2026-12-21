@@ -19,8 +19,8 @@ fail() {
 # The helper is independent of the proxy and quota. Only explicit subcommands
 # of ferry-net can change sysctls. Never run a downloaded tuning script here.
 install_net() (
-  local net_revision=7dea6c2599eff70cf43dd284f5d667cdcb44a91a
-  local net_sha=89792837d9205bf0e482e58080c57bbccd1959b6b267c79c39d8ed720ac98f77
+  local net_revision=9268c8ef4a2e24a1347c4762041c4c68029700e1
+  local net_sha=c39a3c7741a2962cd3ad9549116b5173073e287183eba897d86277848be4512e
   local dest=/usr/local/sbin/ferry-net tmp
   local url="https://raw.githubusercontent.com/ziwuxin1/ferrylite-vps-deploy/$net_revision/scripts/ferry-net.sh"
   local -a missing=()
