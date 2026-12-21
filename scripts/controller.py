@@ -16,6 +16,7 @@ import sys
 import tempfile
 import time
 
+import horizon
 import monitor
 import quota
 
@@ -79,14 +80,25 @@ def session(ip, port):
             subprocess.run([*cmd, '-O', 'exit', dst], stderr=subprocess.DEVNULL, timeout=12)
 
 
-def provision(remote, ip, prefix, limit, day, mode):
-    quota.options(limit, day, mode)
+def calibration_inputs(args):
+    used = args.used if args.used is not None else os.getenv('FERRY_USED')
+    zone = 'UTC' if args.utc else os.getenv('FERRY_QUOTA_TZ')
+    if used is None:
+        used = input('官网本期已用计费流量（重装填已用量，如 18.5GB，新机回车为 0）: ').strip()
+    if zone is None:
+        zone = input('计费时区（UTC 或 local，回车为 VPS 本地）: ').strip()
+    return used or '0', zone or 'local'
+
+
+def provision(remote, ip, prefix, limit, day, mode, used='0', timezone='local'):
+    quota.calibration(limit, day, mode, used, timezone)
     # Send the local, checksummed bootstrap as stdin; arguments are always quoted.
-    remote(shlex.join(['bash', '-s', '--', '--local-only', ip, prefix, limit, day, mode]),
+    remote(shlex.join(['env', 'FERRY_USED=' + used, 'FERRY_QUOTA_TZ=' + timezone,
+                       'bash', '-s', '--', '--local-only', ip, prefix, limit, day, mode]),
            (HERE.parent / 'install.sh').read_bytes())
 
 
-def connect_monitor(remote, ip, port, prefix, key):
+def connect_monitor(remote, ip, port, prefix, key, expected=None):
     # Refuse to adopt another server's monitoring identity, even by accident.
     raw = remote("""set -eu
         test -x /usr/local/sbin/ferry-quota
@@ -102,12 +114,16 @@ def connect_monitor(remote, ip, port, prefix, key):
     if not re.fullmatch(rb'[0-9a-f]{48}', identity):
         raise monitor.MonitorError('无效的部署编号。')
     state = json.loads(data)
+    if expected and any(state.get(k) != v for k, v in expected.items()):
+        raise monitor.MonitorError('新机计费设置与输入不符，未写入 Komari。')
     folder = HOME / f'{ip}-{port}-{identity.decode()}'
     node = monitor.sync(state, folder, key, prefix)
     script = (HERE / 'install-monitor-agent.sh').read_text(encoding='utf-8')
     # Only the agent JSON goes on stdin. Keep credentials out of process arguments.
     remote('bash -c ' + shlex.quote(script), monitor.agent_payload(folder))
     verify_agent(key, node)
+    horizon.sync(key, node, folder, state, lambda: json.loads(
+        remote('/usr/local/sbin/ferry-quota report', capture=True, timeout=15)))
 
 
 def verify_agent(key, node):
@@ -130,6 +146,8 @@ def main():
     parser.add_argument('--port', type=int, default=22)
     parser.add_argument('--prefix', default='VPS')
     parser.add_argument('--mode', choices=('up', 'sum'), default='up')
+    parser.add_argument('--used', help='官网本期已用计费流量，如 18.5GB')
+    parser.add_argument('--utc', action='store_true', help='按 UTC 零点重置')
     actions = parser.add_mutually_exclusive_group()
     actions.add_argument('--setup', action='store_true', help='在管理机保存并验证 Komari 密钥')
     actions.add_argument('--check', action='store_true', help='只检查 Komari API 身份')
@@ -149,16 +167,20 @@ def main():
     ip = ipaddress.IPv4Address(args.ip)
     if not ip.is_global or ip.is_multicast or ip.is_reserved:
         parser.error('请使用新 VPS 的独立公网 IPv4。')
+    expected = None
+    if args.sync_only and (args.used is not None or args.utc):
+        parser.error('只同步不会修改本机计量，请移除 --used 和 --utc。')
     key = credentials()
     if not args.sync_only:
         limit = input('月流量额度（例如 500GB 或 1.5TB）: ').strip()
-        day = input('每月重置日（1-31，目标机本地零点）: ').strip()
-        quota.options(limit, day, args.mode)
+        day = input('每月重置日（1-31）: ').strip()
+        used, zone = calibration_inputs(args)
+        expected = quota.calibration(limit, day, args.mode, used, zone)
     with session(str(ip), args.port) as remote:
         if not args.sync_only:
-            provision(remote, str(ip), args.prefix, limit, day, args.mode)
+            provision(remote, str(ip), args.prefix, limit, day, args.mode, used, zone)
         try:
-            connect_monitor(remote, str(ip), args.port, args.prefix, key)
+            connect_monitor(remote, str(ip), args.port, args.prefix, key, expected)
         except Exception:
             print('监控同步未完成。保留本机计量和已注册的节点，排查后用 --sync-only 重试。', file=sys.stderr)
             raise

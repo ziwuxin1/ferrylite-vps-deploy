@@ -15,7 +15,7 @@ if [[ -e $dir || -L $dir || -e $entry || -L $entry ]]; then
 fi
 install -d -m 0700 "$dir" "$dir/scripts"
 install -m 0600 install.sh "$dir/"
-install -m 0600 scripts/{quota.py,monitor.py,install-monitor-agent.sh} "$dir/scripts/"
+install -m 0600 scripts/{quota.py,monitor.py,horizon.py,horizon-meter.html,install-monitor-agent.sh} "$dir/scripts/"
 install -m 0700 scripts/controller.py "$dir/scripts/"
 ln -s "$dir/scripts/controller.py" "$entry"
 "$entry" --help >/dev/null

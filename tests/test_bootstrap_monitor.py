@@ -15,7 +15,7 @@ LAUNCHER = Path(__file__).resolve().parents[1] / 'install.sh'
 OPTIONS = ('192.0.2.1', 'HK VPS', '1.5TB', '15', 'up')
 INSTALL = 'setup-vps-3in1.sh'
 NET = 'ferry-net.sh'
-HELPERS = ('deploy-here.sh', 'monitor.py', 'install-monitor-agent.sh')
+HELPERS = ('deploy-here.sh', 'monitor.py', 'install-monitor-agent.sh', 'horizon.py', 'horizon-meter.html')
 SETUP = r'''set -eu
 echo "installed $*" >> "$ROOT/log"
 mkdir -p "$ROOT/etc/student-proxy"
@@ -80,6 +80,8 @@ class BootstrapMonitorTests(unittest.TestCase):
             ('deploy_here_sha', HELPERS[0], SYNC),
             ('monitor_sha', HELPERS[1], '# Python fixture\n'),
             ('agent_sha', HELPERS[2], '# Agent fixture\n'),
+            ('horizon_sha', HELPERS[3], '# Dashboard fixture\n'),
+            ('meter_sha', HELPERS[4], '<!-- Card fixture -->\n'),
         ):
             blob = content.encode()
             (self.files / name).write_bytes(blob)

@@ -6,7 +6,7 @@ import zipfile
 
 
 ROOT = Path(__file__).resolve().parents[1]
-MODULES = ('controller', 'monitor', 'quota', 'win_secret', 'windows_deploy')
+MODULES = ('controller', 'monitor', 'horizon', 'quota', 'win_secret', 'windows_deploy')
 ENTRY = b'import sys, windows_deploy\nsys.exit(windows_deploy.run())\n'
 
 
@@ -14,7 +14,7 @@ def build(target):
     sums = {path: digest for digest, path in
             (line.split() for line in (ROOT / 'SHA256SUMS').read_text('ascii').splitlines())}
     files = {'__main__.py': ENTRY}
-    paths = ['install.sh', 'scripts/install-monitor-agent.sh']
+    paths = ['install.sh', 'scripts/install-monitor-agent.sh', 'scripts/horizon-meter.html']
     paths.extend(f'scripts/{name}.py' for name in MODULES)
     for name in paths:
         data = (ROOT / name).read_bytes()

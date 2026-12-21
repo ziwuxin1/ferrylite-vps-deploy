@@ -52,14 +52,13 @@ def _unique_fields(pairs):
     return result
 
 
-def _rpc(key, method, params):
-    request_id = secrets.token_hex(12)
-    body = json.dumps(dict(jsonrpc="2.0", method=method, id=request_id, params=params))
+def _post(key, path, data):
+    body = json.dumps(data, allow_nan=False)
     # Direct TLS with certificate and hostname verification, no redirects or proxies.
     tls = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
     tls.load_default_certs()
     with contextlib.closing(http.client.HTTPSConnection(validated_host(HOST), timeout=15, context=tls)) as conn:
-        conn.request("POST", "/api/rpc2", body=body, headers={
+        conn.request("POST", path, body=body, headers={
             "Authorization": "Bearer " + key, "Content-Type": "application/json",
         })
         response = conn.getresponse()
@@ -68,16 +67,21 @@ def _rpc(key, method, params):
         raw = response.read(1048577)
         if len(raw) > 1048576:
             raise MonitorError("Oversized Komari response.")
-    reply = json.loads(raw, object_pairs_hook=_unique_fields)
+    return json.loads(raw, object_pairs_hook=_unique_fields)
+
+
+def _rpc(key, method, params):
+    request_id = secrets.token_hex(12)
+    reply = _post(key, "/api/rpc2", dict(jsonrpc="2.0", method=method, id=request_id, params=params))
     if (not isinstance(reply, dict) or reply.get("jsonrpc") != "2.0"
             or reply.get("id") != request_id or "error" in reply):
         raise MonitorError("Invalid or rejected Komari RPC response.")
     result = reply.get("result")
     # Komari 1.6.2 omits result for nil returns (Go omitempty).
-    if method == "admin:editClient":
+    if method in ("admin:editClient", "admin:editSettings"):
         if result is not None or not reply.keys() <= {"id", "jsonrpc", "result"}:
             raise MonitorError("Unexpected Komari update response.")
-    elif not isinstance(result, dict):
+    elif not isinstance(result, list if method == 'public:getClientRecentRecords' else dict):
         raise MonitorError("Missing Komari response data.")
     return result
 

@@ -92,10 +92,17 @@ fi
 limit=${limit:-0}
 if [[ $limit == 0 && $# -gt 3 ]]; then echo '不限流量时无需重置日。' >&2; exit 2; fi
 if [[ $limit != 0 && -z $day && -t 0 ]]; then
-  read -r -p "每月几号重置（1-31，服务器时区 $(date +%Z) 零点）: " day
+  read -r -p '每月几号重置（1-31）: ' day
+  if [[ ! -v FERRY_USED ]]; then
+    read -r -p '官网本期已用计费流量（重装填已用量，如 18.5GB，新机回车为 0）: ' FERRY_USED
+  fi
+  if [[ ! -v FERRY_QUOTA_TZ ]]; then
+    read -r -p "计费时区（UTC 或 local，回车为服务器本地 $(date +%Z)）: " FERRY_QUOTA_TZ
+  fi
 fi
 export FERRY_LIMIT="$limit"
 if [[ $limit != 0 ]]; then
+  export FERRY_USED="${FERRY_USED:-0}" FERRY_QUOTA_TZ="${FERRY_QUOTA_TZ:-local}"
   [[ -n $day ]] || { echo '启用限额需要重置日。' >&2; exit 2; }
   for path in /var/lib/ferrylite-quota /usr/local/sbin/ferry-quota /etc/systemd/system/ferrylite-{quota,usage,snapshot}.*; do
     if [[ -e $path || -L $path ]]; then echo '检测到已有流量配置，已停止。' >&2; exit 1; fi
@@ -130,8 +137,8 @@ TASK_TMP=$(mktemp -d /tmp/student-proxy.XXXXXXXX)
 trap 'rm -rf -- "$TASK_TMP"' EXIT
 
 if [[ $limit != 0 ]]; then
-  quota_revision=37d5d348b69664225e4a5d83b824833ef5e3c610
-  quota_sha=245bf946cb7a0b837e99d90ad3fa063afdba4228e38b2e4c965f30a162b03834
+  quota_revision=22c4e8cbf6ba14a54a379317c66c7c0bdccdc304
+  quota_sha=2b698dd27a835b674dd2889ecc126c8af1b6e810144b8c78704462ab523c9708
   curl -qfsSL --proto '=https' --retry 3 --retry-connrefused --connect-timeout 15 --max-time 90 \
     -o "$TASK_TMP/quota.py" "https://raw.githubusercontent.com/ziwuxin1/ferrylite-vps-deploy/$quota_revision/scripts/quota.py"
   printf '%s  %s\n' "$quota_sha" "$TASK_TMP/quota.py" | sha256sum -c -

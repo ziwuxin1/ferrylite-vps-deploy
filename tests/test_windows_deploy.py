@@ -94,14 +94,19 @@ class WindowsDeployTest(unittest.TestCase):
                     patch.object(subprocess, 'Popen') as spawn, \
                     contextlib.redirect_stdout(io.StringIO()) as log:
                 process = spawn.return_value.__enter__.return_value
-                process.stdout.readline.return_value = line(installed=retry)
+                state = dict(STATE, timezone='UTC', initial_used=18500000000)
+                process.stdout.readline.side_effect = [line(installed=retry, values=state), b'{"tz":0}\n']
                 process.wait.return_value = 0
                 limit, day = ('', '') if retry else ('1.5TB', '23')
-                deploy.deploy(self.home, KEY, IP, 22, 'HK VPS', limit, day, 'up', retry)
+                with patch.object(deploy.horizon, 'sync') as card:
+                    deploy.deploy(self.home, KEY, IP, 22, 'HK VPS', limit, day, 'up', retry, '18.5GB', 'UTC')
+                    self.assertEqual(card.call_args.args[3], state)
+                    self.assertEqual(card.call_args.args[4](), {'tz': 0})
             self.assertEqual(client['traffic_limit'], EXPECTED['limit'])
             self.assertEqual(client['traffic_limit_type'], EXPECTED['mode'])
             self.assertNotIn(KEY, repr(spawn.mock_calls) + log.getvalue())
             self.assertNotIn(TOKEN, repr(spawn.call_args) + log.getvalue())
+            self.assertEqual('FERRY_USED=18.5GB FERRY_QUOTA_TZ=UTC' in spawn.call_args.args[0][-1], not retry)
             writes = [call.args[0] for call in process.stdin.write.call_args_list]
             installer = b'' if retry else deploy.asset('install.sh')
             self.assertEqual(writes[0], installer + deploy.asset('scripts/install-monitor-agent.sh'))

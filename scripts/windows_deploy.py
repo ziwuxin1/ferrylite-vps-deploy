@@ -14,6 +14,7 @@ import threading
 import zipfile
 
 import controller
+import horizon
 import monitor
 import quota
 
@@ -134,19 +135,20 @@ def credentials(home, setup=False):
     return key
 
 
-def server_request(ip, prefix, limit, day, mode, sync_only):
+def server_request(ip, prefix, limit, day, mode, sync_only, used='0', timezone='local'):
     """Send trusted scripts, followed only after registration by the node JSON."""
     agent = asset('scripts/install-monitor-agent.sh')
     launcher = b'' if sync_only else asset('install.sh')
     install = ''
     if not sync_only:
-        quota.options(limit, day, mode)
+        quota.calibration(limit, day, mode, used, timezone)
+        environment = shlex.join(['env', 'FERRY_USED=' + used, 'FERRY_QUOTA_TZ=' + timezone])
         arguments = shlex.join([ip, prefix, limit, day, mode])
         install = f'''if [[ -e /etc/student-proxy || -e /root/student-proxy.yaml || -e /etc/ferrylite-monitor ]]; then
   echo '已有部署，未覆盖原配置。请先核对，必要时只同步。' >&2
   exit 1
 fi
-bash "$tmp/install.sh" --local-only {arguments} </dev/null >&2'''
+{environment} bash "$tmp/install.sh" --local-only {arguments} </dev/null >&2'''
     # Bash reads the scripts by exact byte count. No privileged token in argv.
     script = rf'''set -euo pipefail
 umask 077
@@ -168,12 +170,16 @@ cd /var/lib/ferrylite-quota
 /usr/bin/python3 - <<'PY_STATE'
 import json,pathlib
 state = json.loads(pathlib.Path('state.json').read_bytes())
-data = dict(values={{k:state[k] for k in ('limit','day','mode','nic')}},
+fields = ('limit','day','mode','nic','timezone','initial_used')
+data = dict(values={{k:state[k] for k in fields if k in state}},
             identity=pathlib.Path('installation-id').read_text().strip(),
             installed=pathlib.Path('/etc/ferrylite-monitor/agent.json').exists())
 print('FERRY-STATE ' + json.dumps(data))
 PY_STATE
 bash "$tmp/agent.sh" >&2
+if grep -q '"timezone"' state.json; then
+  /usr/local/sbin/ferry-quota report || echo 'null'
+fi
 '''
     return 'bash -c ' + shlex.quote(script), launcher + agent
 
@@ -191,17 +197,17 @@ def register(line, home, ip, port, prefix, expected, key):
     if record['installed'] and not (folder / 'registration.json').exists():
         raise monitor.MonitorError('这台机已有探针，请回到原部署账户同步，避免重复注册。')
     node = monitor.sync(state, folder, key, prefix)
-    return node, monitor.agent_payload(folder)
+    return node, monitor.agent_payload(folder), folder, state
 
 
-def deploy(home, key, ip, port, prefix, limit, day, mode, sync_only):
+def deploy(home, key, ip, port, prefix, limit, day, mode, sync_only, used='0', timezone='local'):
     address = ipaddress.IPv4Address(ip)
     if not address.is_global or address.is_multicast or address.is_reserved:
         raise monitor.MonitorError('请输入新 VPS 的独立公网 IPv4。')
     if not (1 <= port <= 65535 and re.fullmatch(r'[\w. -]{1,48}', prefix) and prefix.strip()):
         raise monitor.MonitorError('请检查端口和名称前缀。')
-    expected = None if sync_only else quota.options(limit, day, mode)
-    command, scripts = server_request(ip, prefix, limit, day, mode, sync_only)
+    expected = None if sync_only else quota.calibration(limit, day, mode, used, timezone)
+    command, scripts = server_request(ip, prefix, limit, day, mode, sync_only, used, timezone)
     ssh = Path(os.environ['SystemRoot']) / 'System32/OpenSSH/ssh.exe'
     if not ssh.is_file():
         raise monitor.MonitorError('需要 Windows OpenSSH 客户端。')
@@ -217,9 +223,10 @@ def deploy(home, key, ip, port, prefix, limit, day, mode, sync_only):
             child.stdin.write(scripts)
             child.stdin.flush()
             line = child.stdout.readline(4097)
-            node, payload = register(line, home, ip, port, prefix, expected, key)
+            node, payload, folder, state = register(line, home, ip, port, prefix, expected, key)
             child.stdin.write(payload)
             child.stdin.close()
+            sample = child.stdout.readline(4097) if 'timezone' in state else b''
             if child.wait(timeout=600) != 0:
                 raise monitor.MonitorError('额度已同步，探针安装未完成。请检查后仅重试同步。')
         finally:
@@ -227,6 +234,7 @@ def deploy(home, key, ip, port, prefix, limit, day, mode, sync_only):
             if child.poll() is None:
                 child.kill()
     controller.verify_agent(key, node)
+    horizon.sync(key, node, folder, state, lambda: json.loads(sample))
     print('已同步。客户端配置位于新 VPS 的 /root/student-proxy.yaml。')
 
 
@@ -239,6 +247,8 @@ def main():
     actions.add_argument('--deploy', action='store_true', help='直接部署新 VPS 并同步额度')
     actions.add_argument('--sync-only', action='store_true', help='仅重试同步，不重装代理')
     parser.add_argument('--mode', choices=('up','sum'), default='up')
+    parser.add_argument('--used', help='官网本期已用计费流量，如 18.5GB')
+    parser.add_argument('--utc', action='store_true', help='按 UTC 零点重置')
     args = parser.parse_args()
     if os.name != 'nt':
         parser.error('此入口仅支持 Windows。')
@@ -263,11 +273,15 @@ def main():
     port = int(input('SSH 端口 [22]: ').strip() or '22')
     prefix = input('节点前缀 [VPS]: ').strip() or 'VPS'
     limit = day = ''
+    used, zone = '0', 'local'
+    if args.sync_only and (args.used is not None or args.utc):
+        parser.error('只同步不会修改本机计量，请移除 --used 和 --utc。')
     if not args.sync_only:
         print('按公网网卡' + ('出站' if args.mode == 'up' else '收发合计') + '计量。')
         limit = input('月额度（如 500GB 或 1.5TB）: ').strip()
         day = input('每月重置日（1–31）: ').strip()
-    deploy(home, key, ip, port, prefix, limit, day, args.mode, args.sync_only)
+        used, zone = controller.calibration_inputs(args)
+    deploy(home, key, ip, port, prefix, limit, day, args.mode, args.sync_only, used, zone)
 
 
 def run():

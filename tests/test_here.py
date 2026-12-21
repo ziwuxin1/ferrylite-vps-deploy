@@ -79,11 +79,12 @@ class HereTests(unittest.TestCase):
         script = script.replace("if [[ ! -e $credential && ! -L $credential ]]; then",
                                 "if true; then").replace("[[ -t 0 ]] || fail", "true || fail")
         script = script.replace("if __name__ == '__main__':", """
-assert sys.argv[1:] == ['sync', '--prefix', 'HK-VPS']
+assert sys.argv[1:] == ['sync', '--prefix', 'HK-VPS', '0']
 assert os.read(3, 4096).splitlines() == [b'monitor.example.invalid', b'fake-interactive-test-key']
 assert all('fake-interactive-test-key' not in v for v in os.environ.values())
 Path('var/lib/ferrylite-registration').mkdir(exist_ok=True)
 Path('var/lib/ferrylite-registration/agent.json').write_text('agent-only')
+install_agent(b'agent-only')
 if False:""")
         runner = scripts / 'deploy-here.sh'
         runner.write_text(script, encoding='utf-8')
