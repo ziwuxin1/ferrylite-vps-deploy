@@ -37,6 +37,9 @@ jobs:
           python3 scripts/build-portable.py "$RUNNER_TEMP/FerryLite-Komari.pyz"
           python3 -I "$RUNNER_TEMP/FerryLite-Komari.pyz" --help
           grep -Fq "local checksum=$(sha256sum scripts/setup-vps-3in1.sh | cut -d' ' -f1)" install.sh
+          grep -Fq "local deploy_here_sha=$(sha256sum scripts/deploy-here.sh | cut -d' ' -f1)" install.sh
+          grep -Fq "local monitor_sha=$(sha256sum scripts/monitor.py | cut -d' ' -f1)" install.sh
+          grep -Fq "local agent_sha=$(sha256sum scripts/install-monitor-agent.sh | cut -d' ' -f1)" install.sh
           grep -Fq "quota_sha=$(sha256sum scripts/quota.py | cut -d' ' -f1)" scripts/setup-vps-3in1.sh
       - name: Test missing curl and systemd in a minimal Ubuntu container
         run: bash tests/bootstrap.sh
