@@ -10,6 +10,83 @@ case "${ID:-}:${VERSION_ID:-}:$(uname -m)" in
   debian:13:x86_64) ;;
   *) echo 'This script requires Debian 13 on x86_64' >&2; exit 1 ;;
 esac
+
+# Keep the boot defaults separate from ferry-net's optional 95-* trial.
+# Use the same lock so a trial can never be captured as the new baseline.
+configure_buffers() (
+  if [[ -e /.dockerenv || -e /run/.containerenv ]] || systemd-detect-virt --container --quiet; then
+    echo '请在独立 Debian 13 虚拟机上设置网络缓冲区。' >&2
+    exit 1
+  fi
+  local state=/var/lib/ferry-net
+  [[ ! -L $state ]] || { echo '网络工具状态目录不能是符号链接。' >&2; exit 1; }
+  mkdir -p -- "$state"
+  [[ $(stat -c '%u:%a' "$state") == 0:700 ]] || { echo '请检查网络工具状态目录权限。' >&2; exit 1; }
+  exec 9<"$state"
+  flock -n 9 || { echo '另一个网络工具正在运行，请稍后重试。' >&2; exit 1; }
+  /usr/bin/python3 -I - <<'PY_BUFFERS'
+from pathlib import Path
+import os, sys, tempfile
+
+conf = Path('/etc/sysctl.d/90-ferrylite-tcp.conf')
+if os.path.lexists('/var/lib/ferry-net/active') or os.path.lexists(conf.with_name('95-ferry-net.conf')):
+    raise SystemExit('已有 ferry-net 调优记录，请先核对 ferry-net check。原设置已保留。')
+
+keys = ('net.core.rmem_max', 'net.core.wmem_max', 'net.ipv4.tcp_rmem', 'net.ipv4.tcp_wmem')
+paths = {key: Path('/proc/sys', *key.split('.')) for key in keys}
+
+def read(key):
+    fields = paths[key].read_text().split()
+    if len(fields) != (3 if key.startswith('net.ipv4.') else 1) or not all(v.isdecimal() for v in fields):
+        raise SystemExit(f'无法识别 {key} 的当前值。')
+    return ' '.join(fields)
+
+before = {key: read(key) for key in keys}
+target = {}
+for key, value in before.items():
+    fields = value.split()
+    # Preserve custom TCP minima, initial values and any larger limits.
+    fields[-1] = str(max(int(fields[-1]), 64 * 1024 * 1024))
+    target[key] = ' '.join(fields)
+data = '# FerryLite TCP buffers\n' + ''.join(f'{k} = {v}\n' for k, v in target.items())
+existing = os.path.lexists(conf)
+if existing and (conf.is_symlink() or not conf.is_file() or conf.read_bytes() != data.encode()):
+    raise SystemExit(f'{conf} 与目标配置不同，未覆盖。')
+
+changed = []
+try:
+    for key in keys:
+        if before[key] != target[key]:
+            changed.append(key)
+            paths[key].write_text(target[key] + '\n')
+        if read(key) != target[key]:
+            raise SystemExit(f'{key} 回读校验失败。')
+    # Even a machine with matching runtime values may lack a boot file.
+    if not existing:
+        with tempfile.NamedTemporaryFile(dir=conf.parent) as tmp:
+            tmp.write(data.encode())
+            tmp.flush()
+            os.chmod(tmp.name, 0o644)
+            os.link(tmp.name, conf)
+except BaseException:
+    for key in reversed(changed):
+        try:
+            if read(key) == target[key]:
+                paths[key].write_text(before[key] + '\n')
+        except (OSError, SystemExit) as error:
+            print(f'请手动核对 {key}，恢复失败 {error}', file=sys.stderr)
+    raise
+print(f'四项网络缓冲区上限已设为至少 64 MiB，已保存到 {conf}。')
+PY_BUFFERS
+)
+
+if [[ ${1:-} == --buffers-only ]]; then
+  (( $# == 1 )) || { echo '--buffers-only 不接受其他参数。' >&2; exit 2; }
+  # Existing deployments already have Python, flock and systemd.
+  [[ -d /run/systemd/system && $(< /proc/1/comm) == systemd ]] || { echo '需要正在运行的 systemd。' >&2; exit 1; }
+  configure_buffers
+  exit 0
+fi
 if [[ -e /etc/student-proxy/config.json || -e /root/student-proxy.yaml || -e /etc/systemd/system/student-proxy.service ]]; then
   echo 'Existing installation found; stopped to preserve its configuration.'
   exit 1
@@ -192,6 +269,7 @@ printf '%s  %s\n' "$checksum" "$TASK_TMP/sing-box.tar.gz" | sha256sum -c - || {
   exit 1
 }
 tar -xzf "$TASK_TMP/sing-box.tar.gz" -C "$TASK_TMP" "$package/sing-box"
+configure_buffers
 install -d -m 755 /usr/local/lib/student-proxy
 install -m 755 "$TASK_TMP/$package/sing-box" /usr/local/lib/student-proxy/sing-box
 install -d -m 700 /etc/student-proxy
