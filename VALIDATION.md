@@ -1,5 +1,11 @@
 # 验证记录
 
+## 2026-12-22 · 64 MiB 缓冲区与重启验证
+
+- [GitHub Actions 三项检查](https://github.com/ziwuxin1/ferrylite-vps-deploy/actions/runs/50978399863)通过。Linux 上通过 99 项单元测试，另 6 项 Windows 专用测试在 Windows 上通过。在线入口及其固定版本的安装器均与校验清单一致。
+- 在一次性 Debian 13 虚拟机中，先将四项上限设为 1 MiB。新装后核对四项均为 64 MiB，拥塞控制和默认队列保持原值。手动调低一项后连续执行两次 `--buffers-only`，确认恢复上限，YAML、服务端配置、密钥、证书和流量凭据的校验值不变。
+- 试用、保存和回滚 BBR 后，重启测试虚拟机并确认启动标识已改变。重新读取四项上限仍为 64 MiB，配置和凭据校验通过。本次验证不包含公网线路测速。
+
 ## 2026-12-21 · Debian 13 通用部署和可选网络调优
 
 - [GitHub Actions 三项检查](https://github.com/ziwuxin1/ferrylite-vps-deploy/actions/runs/50854788354)通过。在 Debian 13 精简容器中验证依赖安装、无法启动 systemd 时安全停止、损坏的网络工具拒装、单独补装和只读预览。
