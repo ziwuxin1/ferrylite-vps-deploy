@@ -39,10 +39,23 @@ guest() {
   ssh -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new \
     -o UserKnownHostsFile="$vm/known_hosts" -o ConnectTimeout=4 -p 2222 -i ci debian@127.0.0.1 "$@"
 }
-for _ in {1..70}; do
-  kill -0 "$pid"
-  if guest 'test -f /var/lib/cloud/instance/boot-finished' 2>/dev/null; then break; fi
-  sleep 3
-done
+wait_for_boot() {
+  local previous=${1:-} current
+  for _ in {1..70}; do
+    kill -0 "$pid"
+    if current=$(guest 'test -f /var/lib/cloud/instance/boot-finished && cat /proc/sys/kernel/random/boot_id' 2>/dev/null) &&
+       [[ $current =~ ^[0-9a-f-]{36}$ && $current != "$previous" ]]; then
+      boot_id=$current
+      echo "Debian guest boot_id: $boot_id"
+      return 0
+    fi
+    sleep 3
+  done
+  echo 'Timed out waiting for a new Debian guest boot' >&2
+  return 1
+}
+wait_for_boot
 guest 'set -e; sudo mkdir -m 0700 /root/fixture; sudo tar -xf - -C /root/fixture' < code.tar
 guest 'sudo env GITHUB_ACTIONS=true bash -c "cd /root/fixture && bash tests/debian-guest.sh"'
+wait_for_boot "$boot_id"
+guest 'sudo env GITHUB_ACTIONS=true bash -c "cd /root/fixture && bash tests/debian-guest.sh --after-reboot"'

@@ -2,9 +2,40 @@
 
 [返回首页](../README.md) · [查看脚本](../scripts/ferry-net.sh)
 
-适用于 Debian 13 x86_64 VPS。所有地区共用同一个工具。新机部署只安装 `/usr/local/sbin/ferry-net`，保留内核、网络参数和正在使用的网卡队列。工具不会主动测速、上传信息、改端口或重启服务。
+适用于 Debian 13 x86_64 VPS。所有地区使用同一套参数。
 
-## 先测原始速度
+## 自动保存的缓冲区上限
+
+新装时，安装器先调整运行值并逐项回读，再写入 `/etc/sysctl.d/90-ferrylite-tcp.conf`。重启时由 systemd 加载。四项上限至少为 64 MiB，保留更大的上限及 TCP 原有的最小值、初始值。不会切换 BBR 或更改队列。使用常见初始值时，配置如下。
+
+```ini
+net.core.rmem_max = 67108864
+net.core.wmem_max = 67108864
+net.ipv4.tcp_rmem = 4096 131072 67108864
+net.ipv4.tcp_wmem = 4096 16384 67108864
+```
+
+这些是整台 VPS 的上限，每个连接实际占用的内存取决于负载。小内存机器要留意高并发时的内存使用量。吞吐量和重传率还受线路、对端和时段影响。
+
+## 已有节点单独补设
+
+如果已经通过自己的 `/etc/sysctl.d/*.conf` 保存了同样的值，可以直接保留。其他已部署节点可用 root 运行以下命令。它只设置上述四项，不重启服务，不更改密钥、YAML、流量额度或监控。使用已下载的新版入口时，可直接运行 `bash install.sh --buffers-only`。
+
+```bash
+curl -qfsSL --proto '=https' https://raw.githubusercontent.com/ziwuxin1/ferrylite-vps-deploy/main/install.sh -o /root/ferrylite-buffers.sh && bash /root/ferrylite-buffers.sh --buffers-only
+```
+
+重复执行会核对已有文件。遇到同名不同内容的配置或已有 `ferry-net` 调优记录时会停止，请先检查原配置。仅补装工具的 `--net-only` 和仅同步监控的 `--sync-only` 都不改缓冲区。
+
+可在执行后和下次重启后分别查看运行值。若重启后不同，请检查其他后加载的 sysctl 配置是否设置了相同的键。
+
+```bash
+sysctl net.core.rmem_max net.core.wmem_max net.ipv4.tcp_rmem net.ipv4.tcp_wmem
+```
+
+下文的 `ferry-net rollback` 只撤销可选试用。若要停用安装器保存的四项设置，先撤销尚在使用的试用，再将 `90-ferrylite-tcp.conf` 移出 `/etc/sysctl.d/`。下次重启时将由系统和其他配置决定这些值。
+
+## 可选调优前先测速
 
 在 VPS 的 root 终端运行下面两行。它们只读当前状态，普通用户也可预览。
 
@@ -34,7 +65,7 @@ ferry-net apply --mode both
 ferry-net check
 ```
 
-**如果要试另一组参数，先运行 `ferry-net rollback`。** 这可以避免覆盖最初的快照。
+若提示「没有需要改动的参数」，无需保存或回滚。**如果已试用并想换一组参数，先运行 `ferry-net rollback`。** 这可以避免覆盖最初的快照。
 
 若要调整 TCP 缓冲区，请从常用客户端测到 VPS 的往返时间。Windows 可用 `ping -n 10 服务器地址`。若目标不响应 ICMP，可在传输时用 VPS 上 `ss -tin` 显示的对应连接 RTT。目标速率应考虑家庭宽带和 VPS 套餐两端的限制。下例的 **500 Mbps、160 ms 是演示值**，请按实际情况替换。
 
@@ -65,9 +96,9 @@ bash /root/ferrylite.sh --net-only
 
 Windows 部署后或手动上传时，若没有这个入口文件，请先从[仓库](../install.sh)下载新版 `install.sh`，以 `/root/ferrylite.sh` 为名保存。补装会检查依赖和工具的 SHA-256，遇到同名不同内容的文件会停止。
 
-## 计算依据
+## 可选调优的计算依据
 
-TCP 收发缓冲区目标上限取两倍带宽时延积，按 4 MiB 向上取整。保留 `tcp_rmem` 和 `tcp_wmem` 的前两项，不降低现有上限。为限制高并发时的内存压力，按系统报告的可见总内存限制本工具建议的最大值。
+`ferry-net` 的 TCP 收发缓冲区目标上限取两倍带宽时延积，按 4 MiB 向上取整。保留 `tcp_rmem` 和 `tcp_wmem` 的前两项，不降低现有上限。下表仅用于限制可选工具的建议值，不会调低新装时设置的 64 MiB 上限。
 
 | 总内存 | 小于 1 GiB | 1 至不足 2 GiB | 2 至不足 3 GiB | 3 至不足 6 GiB | 6 GiB 及以上 |
 | --- | --- | --- | --- | --- | --- |

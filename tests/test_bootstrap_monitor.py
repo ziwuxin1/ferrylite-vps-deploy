@@ -17,6 +17,10 @@ INSTALL = 'setup-vps-3in1.sh'
 NET = 'ferry-net.sh'
 HELPERS = ('deploy-here.sh', 'monitor.py', 'install-monitor-agent.sh', 'horizon.py', 'horizon-meter.html')
 SETUP = r'''set -eu
+if [[ $1 == --buffers-only && $# == 1 ]]; then
+  echo buffers >> "$ROOT/log"
+  exit 0
+fi
 echo "installed $*" >> "$ROOT/log"
 mkdir -p "$ROOT/etc/student-proxy"
 touch "$ROOT/etc/student-proxy/config.json"
@@ -147,6 +151,24 @@ class BootstrapMonitorTests(unittest.TestCase):
         self.assertEqual(self.lines('downloads'), [NET])
         self.assertEqual(self.lines('log'), [])
 
+    def test_buffers_only_with_existing_node_skips_proxy_and_monitor(self):
+        self.provision()
+        (self.root / 'root').mkdir()
+        profile = self.root / 'root/student-proxy.yaml'
+        profile.write_text('unchanged')
+        self.launch('--buffers-only')
+        self.assertEqual(self.lines('downloads'), [INSTALL])
+        self.assertEqual(self.lines('log'), ['buffers'])
+        self.assertEqual(profile.read_text(), 'unchanged')
+        self.assertFalse(self.binary.exists())
+
+    def test_buffers_only_checks_download_and_arguments(self):
+        (self.files / INSTALL).write_text('echo tampered >> "$ROOT/log"\n')
+        self.launch('--buffers-only', *OPTIONS, success=False)
+        self.launch('--buffers-only', success=False)
+        self.assertEqual(self.lines('downloads'), [INSTALL])
+        self.assertEqual(self.lines('log'), [])
+
     def test_bad_helper_does_not_break_debian_registration_or_sync(self):
         self.provision()
         (self.files / NET).write_text('bad digest')
@@ -165,6 +187,7 @@ class BootstrapMonitorTests(unittest.TestCase):
                 self.launch(*OPTIONS, success=False)
                 self.launch('--local-only', *OPTIONS, success=False)
                 self.launch('--net-only', success=False)
+                self.launch('--buffers-only', success=False)
         self.assertEqual(self.lines('downloads'), [])
         self.assertEqual(self.lines('log'), [])
 

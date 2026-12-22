@@ -7,6 +7,8 @@ usage() {
   echo 'bash install.sh [--local-only] [auto|公网IPv4] [节点名称前缀 [月额度 [重置日 [up|sum]]]]'
   echo 'bash install.sh --sync-only [节点名称前缀]'
   echo 'bash install.sh --net-only    Debian 13 单独安装 ferry-net，不改网络参数'
+  echo 'bash install.sh --buffers-only    仅补设 64 MiB 缓冲区上限并永久保存，不改节点或 YAML'
+  echo 'Debian 13 新装会自动保存这四项上限。'
   echo '启用限额后可接入 Komari。--local-only 跳过监控，--sync-only 仅补同步。'
   echo '示例  bash install.sh auto HK-VPS 1.5TB 15'
   echo '重装示例  FERRY_USED=18.5GB FERRY_QUOTA_TZ=UTC bash install.sh auto MyNode 1.5TB 15 up'
@@ -18,8 +20,7 @@ fail() {
   exit 1
 }
 
-# The helper is independent of the proxy and quota. Only explicit subcommands
-# of ferry-net can change sysctls. Never run a downloaded tuning script here.
+# The optional tuning tool is separate from the installer's TCP defaults.
 install_net() (
   local net_revision=9268c8ef4a2e24a1347c4762041c4c68029700e1
   local net_sha=c39a3c7741a2962cd3ad9549116b5173073e287183eba897d86277848be4512e
@@ -52,7 +53,7 @@ install_net() (
       fail '网络工具 SHA-256 校验失败。'
     chmod 0755 "$tmp" && ln -T -- "$tmp" "$dest" || fail '无法安全安装网络工具。'
   fi
-  echo '网络工具已就绪。运行 ferry-net check 查看现状，ferry-net plan --mode both 预览建议。未自动调参。'
+  echo '网络工具已就绪。运行 ferry-net check 查看现状，ferry-net plan --mode both 预览建议。'
 )
 
 # Never guess a NAT gateway or send the client address to an IP lookup API.
@@ -137,11 +138,29 @@ sync_komari() (
     fail '监控接入未完成，代理和限额保持不变。核对错误后可用 --sync-only 补同步。'
 )
 
+run_installer() (
+  # Pin the audited installer independently of the branch used to get this launcher.
+  local revision=18dfae386230632f7a5e7257edac830fdd56cc12
+  local checksum=c0f6fe8abde232c00430c7ffd3c3cc2b9eed8090e7197d19f6102a3153afa149
+  local url="https://raw.githubusercontent.com/ziwuxin1/ferrylite-vps-deploy/$revision/scripts/setup-vps-3in1.sh"
+  local installer
+  installer=$(mktemp /tmp/ferrylite.XXXXXXXXXX)
+  trap 'rm -f -- "$installer"' EXIT
+  echo '正在下载并校验安装脚本…'
+  curl -qfsSL --proto '=https' --retry 3 --retry-connrefused --connect-timeout 15 --max-time 90 -o "$installer" "$url" ||
+    fail '下载失败，请检查 GitHub 连接。'
+  printf '%s  %s\n' "$checksum" "$installer" | sha256sum -c - ||
+    fail '安装脚本的 SHA-256 校验失败，已停止。'
+  unset PROXY_BINARY PROXY_CONFIG_DIR PROXY_CLIENT_FILE
+  bash "$installer" "$@"
+)
+
 main() {
   local action=auto
   case "${1:-}" in
     -h|--help) usage; return 0 ;;
     --local-only) action=local; shift ;;
+    --buffers-only) action=buffers; (( $# == 1 )) || { usage >&2; exit 2; } ;;
     --net-only) action=net; (( $# == 1 )) || { usage >&2; exit 2; } ;;
     --sync-only) action=sync; (( $# <= 2 )) || { usage >&2; exit 2; } ;;
     -*) usage >&2; exit 2 ;;
@@ -161,6 +180,10 @@ main() {
   fi
   if [[ $action == sync ]]; then
     sync_komari "${2:-VPS}" --sync-only
+    return
+  fi
+  if [[ $action == buffers ]]; then
+    run_installer --buffers-only
     return
   fi
   if [[ -e /etc/student-proxy/config.json || -e /root/student-proxy.yaml ||
@@ -192,23 +215,11 @@ main() {
   fi
   [[ -n "$address" && "$(public_ipv4 "$address")" == "$address" ]] || fail '请输入有效的公网 IPv4。'
 
-  # Pin the audited installer independently of the branch used to get this launcher.
-  local revision=db978745a48aabfd406cc94f69a85dc5d0c0e018
-  local checksum=bc7444ed2eb37208060eb27cd631d047e99d61dc560c990f4ac5835510aec1bb
-  local url="https://raw.githubusercontent.com/ziwuxin1/ferrylite-vps-deploy/$revision/scripts/setup-vps-3in1.sh"
-  installer=$(mktemp /tmp/ferrylite.XXXXXXXXXX)
-  trap 'rm -f -- "$installer"' EXIT
-  echo '正在下载并校验三协议安装脚本…'
-  curl -qfsSL --proto '=https' --retry 3 --retry-connrefused --connect-timeout 15 --max-time 90 -o "$installer" "$url" ||
-    fail '下载失败，请检查 GitHub 连接。'
-  printf '%s  %s\n' "$checksum" "$installer" | sha256sum -c - ||
-    fail '安装脚本的 SHA-256 校验失败，已停止。'
-  unset PROXY_BINARY PROXY_CONFIG_DIR PROXY_CLIENT_FILE
   # A disabled quota must never bind a stale state directory to a new VPS.
   if [[ ${3:-} == 0 || -e /var/lib/ferrylite-quota/installation-id ]]; then
     action=local
   fi
-  bash "$installer" "$address" "$prefix" "${@:3}"
+  run_installer "$address" "$prefix" "${@:3}"
   echo '部署完成。请通过 SFTP 下载 /root/student-proxy.yaml，勿公开分享。'
   echo '默认 VLESS Reality + Vision + XUDP，另有 HY2 和 SS2022。'
   install_net || echo '代理安装已完成。网络工具未就绪，可用 --net-only 单独重试。' >&2

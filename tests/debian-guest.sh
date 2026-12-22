@@ -7,6 +7,28 @@ source /etc/os-release
 [[ $ID:$VERSION_ID == debian:13 && $(cat /proc/1/comm) == systemd ]] || exit 2
 export PATH=/usr/local/sbin:/usr/sbin:/usr/bin:/sbin:/bin
 export DEBIAN_FRONTEND=noninteractive
+
+buffers=/etc/sysctl.d/90-ferrylite-tcp.conf
+check_buffers() {
+  test -s "$buffers"
+  diff -u - <(sysctl -n net.core.rmem_max net.core.wmem_max net.ipv4.tcp_rmem net.ipv4.tcp_wmem |
+    awk '{$1=$1; print}') <<'EXPECTED'
+67108864
+67108864
+4096 131072 67108864
+4096 16384 67108864
+EXPECTED
+}
+if [[ ${1:-} == --after-reboot ]]; then
+  check_buffers
+  sha256sum -c --quiet deployment.sha256
+  for unit in student-proxy ferrylite-monitor; do
+    test "$(systemctl show -p ActiveState --value "$unit")" = inactive
+  done
+  echo 'TCP buffers and installation files survived a guest reboot.'
+  exit 0
+fi
+
 apt-get update -qq
 apt-get install -y --no-remove --no-install-recommends curl ca-certificates python3 iproute2 procps kmod diffutils >/dev/null
 sha256sum -c SHA256SUMS
@@ -46,7 +68,11 @@ if grep -q UNVERIFIED check.txt; then exit 1; fi
 TEST
 
 echo 'Install on a disposable VM with isolated service networking'
-before=$(sysctl -n net.ipv4.tcp_congestion_control net.ipv4.tcp_rmem net.ipv4.tcp_wmem net.core.rmem_max net.core.wmem_max)
+# Start below the target and ensure the later BBR trial has something to change.
+sysctl -qw net.ipv4.tcp_congestion_control=reno \
+  net.core.rmem_max=1048576 net.core.wmem_max=1048576 \
+  'net.ipv4.tcp_rmem=4096 131072 1048576' 'net.ipv4.tcp_wmem=4096 16384 1048576'
+before=$(sysctl -n net.ipv4.tcp_congestion_control net.core.default_qdisc)
 mkdir -p /run/systemd/system/student-proxy.service.d
 printf '[Service]\nPrivateNetwork=yes\n' | tee /run/systemd/system/student-proxy.service.d/test.conf
 # Only address discovery is simulated. Use the actual HTTPS downloads.
@@ -59,7 +85,21 @@ systemctl is-active --quiet student-proxy
 systemctl stop student-proxy
 test -x /usr/local/sbin/ferry-net
 test ! -e /etc/sysctl.d/95-ferry-net.conf
-test "$before" = "$(sysctl -n net.ipv4.tcp_congestion_control net.ipv4.tcp_rmem net.ipv4.tcp_wmem net.core.rmem_max net.core.wmem_max)"
+check_buffers
+test "$before" = "$(sysctl -n net.ipv4.tcp_congestion_control net.core.default_qdisc)"
+
+echo 'Reapply only the buffers without replacing credentials or the client profile'
+sha256sum /root/student-proxy.yaml /etc/student-proxy/{config.json,hy2-key.pem,hy2-cert.pem,usage-token} \
+  "$buffers" >deployment.sha256
+# First repair runtime drift, then repeat on an already configured node.
+sysctl -qw net.core.rmem_max=1048576
+for _ in 1 2; do
+  bash install.sh --buffers-only
+  sha256sum -c --quiet deployment.sha256
+  check_buffers
+  test "$before" = "$(sysctl -n net.ipv4.tcp_congestion_control net.core.default_qdisc)"
+done
+
 echo "Testing network trial, save and rollback in the guest"
 ferry-net check
 ferry-net apply --mode both --mbps 500 --rtt 160
@@ -69,7 +109,8 @@ ferry-net save
 test -f /etc/sysctl.d/95-ferry-net.conf
 ferry-net rollback
 test ! -e /etc/sysctl.d/95-ferry-net.conf
-test "$before" = "$(sysctl -n net.ipv4.tcp_congestion_control net.ipv4.tcp_rmem net.ipv4.tcp_wmem net.core.rmem_max net.core.wmem_max)"
+check_buffers
+test "$before" = "$(sysctl -n net.ipv4.tcp_congestion_control net.core.default_qdisc)"
 
 echo 'Check calibrated usage, UTC billing and the private usage card'
 check_quota() {
@@ -201,3 +242,9 @@ if bash install.sh > repeat.txt 2>&1; then exit 1; fi
 grep -q '已有安装' repeat.txt
 if bash scripts/setup-vps-3in1.sh 1.1.1.1 TEST > repeat.txt; then exit 1; fi
 grep -q 'Existing installation found' repeat.txt
+
+# /run isolation disappears at boot. Stop the timer and services before rebooting
+# this disposable guest, and let SSH return successfully before the reboot starts.
+systemctl disable --now ferrylite-quota.timer ferrylite-usage.service ferrylite-snapshot.service \
+  student-proxy.service ferrylite-monitor.service
+systemd-run --quiet --on-active=5s --timer-property=AccuracySec=1s /usr/bin/systemctl reboot

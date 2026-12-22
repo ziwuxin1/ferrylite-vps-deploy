@@ -30,9 +30,11 @@
 
 已有旧版 Reality 节点可[只更新客户端](docs/maintenance.md#已有节点启用-xudp)。需要指定 IP、手动上传或想先检查脚本时，见[通用安装说明](docs/deploy.md)。
 
-## 网络调优（可选）
+## TCP 缓冲区与可选调优
 
-一键部署会安装 `ferry-net`，保留系统原有网络参数。地区和商家不影响命令。先在 VPS 运行 `ferry-net check` 查看现状，再用 `ferry-net plan --mode both` 预览 TCP 和 HY2 建议。试用后可以保存或撤销。详见[网络调优与回滚](docs/network.md)。
+新装会把通用套接字和 TCP 收发缓冲区的四项上限提高到至少 **64 MiB**，立即生效并在重启时加载。保留更高的上限、原有拥塞控制和队列。已有 Debian 13 节点可用新版 `bash install.sh --buffers-only` 单独补设，**无需重新生成或导入 YAML**。
+
+一键部署另附 `ferry-net`。用 `ferry-net check` 查看现状，用 `ferry-net plan --mode both` 预览可选调整。详见[核对配置、补设与回滚](docs/network.md)。
 
 新装统一使用 Debian 13。已部署的 Ubuntu 24.04 和 26.04 LTS 节点可继续补同步监控，无需为此重装。
 

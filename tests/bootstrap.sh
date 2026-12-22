@@ -75,6 +75,7 @@ printf '%s  %s\n' "$NET_SHA" /usr/local/sbin/ferry-net | sha256sum -c -
 grep -Fq 'BDP 7500000' /tmp/net-plan
 test "$(tcp_settings)" = "$before"
 test ! -e /var/lib/ferry-net
+test ! -e /etc/sysctl.d/90-ferrylite-tcp.conf
 test ! -e /etc/sysctl.d/95-ferry-net.conf
 
 test ! -e /etc/student-proxy/config.json
